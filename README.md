@@ -1,7 +1,7 @@
 # Radeoner
 
-**1.09** adds a reversible option to disable optional AMD background components
-from Settings. [Release notes](docs/releases/v1.09.md)
+**1.10** adds direct RGB control for the ASUS TUF Radeon RX 9070 XT Gaming OC.
+[Release notes](docs/releases/v1.10.md)
 
 **A lightweight, portable AMD GPU panel for Windows, designed with NVDA in mind.**
 

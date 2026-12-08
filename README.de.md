@@ -1,6 +1,6 @@
 # Radeoner
 
-Mit **1.09** lassen sich optionale AMD-Hintergrundkomponenten deaktivieren und ihre vorherigen Einstellungen wiederherstellen. [Änderungen](docs/releases/v1.09.md#deutsch)
+**1.10** ermöglicht die direkte RGB-Steuerung der ASUS TUF Radeon RX 9070 XT Gaming OC. [Änderungen](docs/releases/v1.10.md#deutsch)
 
 Ein leichtes, portables AMD-GPU-Panel für Windows mit nativen Windows-Forms-
 Steuerelementen, Tastaturbedienung und Unterstützung für NVDA.
