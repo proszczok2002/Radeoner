@@ -39,10 +39,10 @@ Selecciona tu GPU y abre **Ajustes → Actualizaciones → Actualizar controlado
 - Búsqueda opcional de actualizaciones al inicio y por intervalo. Se muestran
   los cambios antes de instalar; los perfiles y preferencias se conservan.
 
-RGB sigue requiriendo un **servidor SDK OpenRGB local** opcional. Radeoner
-puede descargar el ZIP oficial verificado. Extraer, ejecutar OpenRGB y activar
-su servidor SDK son pasos separados. La versión 1.06 no incluye acceso nativo
-independiente a los controladores de iluminación.
+La ASUS TUF Gaming Radeon RX 9070 XT se controla directamente mediante el
+controlador de AMD. En **Ajustes GPU → Iluminación RGB**, conecta directamente
+y elige el color y el brillo. Las demás tarjetas compatibles pueden usar
+el servidor SDK local de OpenRGB.
 
 ## Teclado y NVDA
 

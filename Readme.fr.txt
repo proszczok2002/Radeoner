@@ -54,8 +54,10 @@ Ctrl+Maj+S enregistre un rapport texte. Vérifiez-le avant publication : il peut
 contenir des identifiants matériels.
 
 RGB
-Réglages GPU > Éclairage RGB. Un serveur SDK OpenRGB local est actuellement
-nécessaire ; cette version n'intègre pas de commande matérielle indépendante.
+Réglages GPU > Éclairage RGB > Connecter directement la carte graphique contrôle
+l’ASUS TUF Gaming Radeon RX 9070 XT via le pilote AMD. Fermez les autres logiciels
+RGB ou arrêtez leurs services Windows avant la connexion. Les autres cartes
+compatibles peuvent utiliser le serveur SDK d’OpenRGB.
 Télécharger OpenRGB enregistre une archive officielle vérifiée. Extrayez le ZIP,
 lancez OpenRGB.exe et activez le serveur SDK, généralement port 6742. Connectez,
 choisissez GPU, mode, couleur et luminosité, puis Appliquer RGB. Éteindre ou

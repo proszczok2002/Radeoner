@@ -44,7 +44,7 @@ namespace Radeoner
             foreach (var o in new[] { Gfx, Vram, Power, Fan, GfxStates, VramStates, Gpu }) if (o != null) o.Dispose();
         }
     }
-    public sealed class AmdBackend : IBackend, ISensorBackend
+    public sealed class AmdBackend : IBackend, ISensorBackend, INativeRgb
     {
         private AdlxLibrary library;
         private IntPtr system;
@@ -101,6 +101,41 @@ namespace Radeoner
             IntPtr p; int code = Native.Method<Native.GetPtr>(system, slot)(system, out p);
             if (code != 0 || p == IntPtr.Zero) { if (p != IntPtr.Zero) new AdlxObject(p).Dispose(); return null; }
             return new AdlxObject(p);
+        }
+        internal TResult WithLighting<TResult>(int index, string id, Func<EneLighting, TResult> action)
+        {
+            EneLighting.RequireExclusiveAccess();
+            return WithMatchedLighting(index, id, action);
+        }
+        internal string IdentifyLighting(int index, string id)
+        {
+            // The signature commands do not change the ENE register pointer or LED state.
+            return WithMatchedLighting(index, id, controller => EneLighting.BoardName);
+        }
+        private TResult WithMatchedLighting<TResult>(int index, string id, Func<EneLighting, TResult> action)
+        {
+            IntPtr pointer;
+            Native.Check(Native.Method<Native.GetPtr>(system, Slots.IADLXSystem.GetGPUs)(system, out pointer), L.T("driver.006"));
+            using (var list = new AdlxObject(pointer))
+            {
+                if (pointer == IntPtr.Zero || index < 0 || index >= list.Count)
+                    throw new InvalidOperationException(L.T("rgb.nativeDeviceChanged"));
+                using (var gpu = list.At((uint)index))
+                {
+                    string currentId = gpu.Text(Slots.IADLXGPU.PNPString);
+                    if (!EneLighting.SupportsBoard(currentId) || !string.Equals(currentId, id, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException(L.T("rgb.nativeDeviceChanged"));
+                    return AdlxLighting.WithController(system, gpu, action);
+                }
+            }
+        }
+        int INativeRgb.ReadLighting(int index, string id)
+        {
+            return WithLighting(index, id, controller => controller.ReadColor());
+        }
+        void INativeRgb.SetLighting(int index, string id, int color)
+        {
+            WithLighting(index, id, controller => { controller.Apply(color); return true; });
         }
         private AdlxObject GpuService(AdlxObject service, int slot, GpuContext ctx)
         {

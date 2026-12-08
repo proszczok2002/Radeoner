@@ -69,11 +69,13 @@ internal static partial class Tests
     [DllImport("user32.dll")] private static extern bool SetKeyboardState(byte[] state);
     private static bool ProcessTab(Control control, bool backwards)
     {
-        var original = new byte[256]; Check(GetKeyboardState(original), "Cannot read test-thread keyboard state"); var state = (byte[])original.Clone();
-        foreach (int key in new[] { 0x10, 0x11, 0x12, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5 }) state[key] = 0;
-        state[0x11] = state[0xA2] = 0x80; state[0x10] = state[0xA0] = backwards ? (byte)0x80 : (byte)0;
-        try { Check(SetKeyboardState(state), "Cannot set test-thread modifiers"); Check(Control.ModifierKeys == (backwards ? Keys.Control | Keys.Shift : Keys.Control), "Unexpected synthetic test modifiers: " + Control.ModifierKeys); var message = Message.Create(control.Handle, 0x100, new IntPtr(9), new IntPtr(1)); return control.PreProcessMessage(ref message); }
-        finally { SetKeyboardState(original); }
+        // Supply the command key to WinForms without changing the desktop's
+        // modifier state while the screen reader or user is using the keyboard.
+        var message = Message.Create(control.Handle, 0x100, new IntPtr((int)Keys.Tab), new IntPtr(1));
+        Keys keys = Keys.Control | Keys.Tab;
+        if (backwards) keys |= Keys.Shift;
+        var handler = control.GetType().GetMethod("ProcessCmdKey", BindingFlags.Instance | BindingFlags.NonPublic);
+        return (bool)handler.Invoke(control, new object[] { message, keys });
     }
     private static void RunStabilityTests()
     {

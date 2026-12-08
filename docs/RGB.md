@@ -1,4 +1,7 @@
-# GPU lighting / Podświetlenie GPU
+# OpenRGB SDK / Połączenie z OpenRGB
+
+For the ASUS TUF Gaming Radeon RX 9070 XT, see [direct GPU lighting](NATIVE_RGB.md).
+Obsługę ASUS TUF Gaming Radeon RX 9070 XT opisuje [bezpośrednie sterowanie](NATIVE_RGB.md).
 
 ## Polski
 

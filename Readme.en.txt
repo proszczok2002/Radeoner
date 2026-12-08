@@ -66,8 +66,7 @@ Ctrl+Tab/Ctrl+Shift+Tab cycle through available pages. If the selected GPU does
 not expose tuning or fan controls, the corresponding empty pages are omitted.
 Ctrl+1...5 keep their logical meaning; an unavailable page returns to Readings.
 Integrated GPUs retain every tuning feature the driver actually exposes.
-Dedicated GPUs also retain access to the optional OpenRGB dialog. RGB still
-requires OpenRGB in this version; direct controller support is not implemented.
+Dedicated GPUs can open GPU lighting.
 About and Support and contact are in Settings. Support is optional.
 Author: https://proszczok.pl/
 PayPal: https://paypal.me/proszczok
@@ -86,12 +85,12 @@ retry. Radeoner.log stays local. After a write failure check current settings
 with F5; failed writes are never replayed automatically. The reported RX 9060
 load crash has not been reproduced on physical RX 9060 hardware locally.
 
-Tuning -> GPU lighting (RGB): start OpenRGB and enable its SDK server on
-127.0.0.1, usually port 6742; Connect, select a GPU, mode and color, Apply RGB.
+Tuning -> GPU lighting (RGB) -> Connect directly to the GPU controls the
+ASUS TUF Gaming Radeon RX 9070 XT via the AMD driver. Close other RGB software
+or stop its Windows services before connecting. For other supported cards,
+start the OpenRGB SDK server on 127.0.0.1 (usually port 6742) and connect.
 Turn off or 0% disables lighting. Brightness uses hardware capability when
-reported, otherwise selected RGB channels are dimmed. Only GPU devices exposed
-by OpenRGB appear. Support depends on its version. Physical TUF RX 9070 XT RGB
-was not tested locally. OpenRGB is optional and not bundled/installed.
+reported, otherwise selected RGB channels are dimmed.
 Since 1.04, Download OpenRGB saves the official OpenRGB 1.1 Windows 64-bit
 portable ZIP to your chosen location, with SHA-256 checks, progress and cancel.
 Extract the ZIP, run OpenRGB.exe, enable its SDK server, then Connect in Radeoner.

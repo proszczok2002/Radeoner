@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $names = @('IADLXGPU','IADLXGPUList','IADLXSystem','IADLXGPUTuningServices','IADLXManualGraphicsTuning1','IADLXManualGraphicsTuning2','IADLXManualVRAMTuning1','IADLXManualVRAMTuning2','IADLXManualPowerTuning','IADLXManualFanTuning','IADLXManualTuningState','IADLXManualTuningStateList','IADLXManualFanTuningState','IADLXManualFanTuningStateList','IADLXPerformanceMonitoringServices','IADLXGPUMetrics','IADLXGPUMetricsSupport')
+$names += 'IADLXI2C'
 $lines = [System.Collections.Generic.List[string]]::new()
 $lines.Add('// Generated from AMD ADLX headers. Run tools/Generate-AdlxSlots.ps1 after SDK changes.')
 $lines.Add('namespace Radeoner { internal static class Slots {')

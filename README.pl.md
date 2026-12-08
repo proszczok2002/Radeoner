@@ -53,7 +53,7 @@ Program poda wynik i informację o ewentualnym restarcie.
 | Karty | Wybór AMD GPU i rozpoznawanie integry/karty dedykowanej przez sterownik |
 | Odczyty | Natywna lista parametrów i wartości, domyślnie aktualizowana co sekundę, także w trayu |
 | Regulacja | Procentowy limit mocy, zegary GPU/VRAM, napięcie, stany starszych kart |
-| RGB | Kolor, jasność i wyłączenie przez opcjonalny lokalny serwer OpenRGB |
+| RGB | Kolor stały, jasność i wyłączenie na ASUS TUF Gaming RX 9070 XT przez ADLX lub przez opcjonalny serwer OpenRGB |
 | Chłodzenie | Krzywa wentylatora, Zero RPM, minimalne/docelowe RPM, jeśli dostępne |
 | Profile | Eksport/import JSON z kontrolą modelu GPU, podsystemu, jednostek i zakresów |
 | Tray | Alt+F4 chowa okno; ikona pokazuje nazwę GPU i rzeczywiste odczyty |
@@ -152,7 +152,7 @@ dzięki czemu aktualizacja ze starszych wersji zachowuje zgodność.
 Instrukcja F1 działa offline. Ctrl+1…5 zachowują stałe znaczenie; skrót do
 nieobsługiwanej zakładki wybiera Odczyty. Integra nie ma wzmianki o wentylatorze
 w trayu; dla pozostałych GPU obroty pojawiają się tylko z poprawnego odczytu,
-w tym 0 RPM. RGB nadal wymaga OpenRGB: [stan i dalsze prace](docs/NATIVE_RGB.md).
+w tym 0 RPM. ASUS TUF Gaming RX 9070 XT obsługuje [bezpośrednie sterowanie RGB](docs/NATIVE_RGB.md).
 Motyw Systemowy odczytuje jasny/ciemny wygląd aplikacji Windows.
 Wysoki kontrast Windows ma pierwszeństwo przed motywem. Po przeniesieniu
 folderu wyłącz i włącz autostart ponownie, aby zaktualizować ścieżkę.
@@ -214,14 +214,10 @@ Log lokalny: `Radeoner.log`. Niczego nie wysyłamy automatycznie.
 Pomocnik kończy się z aplikacją; nie jest instalowaną usługą.
 [Szczegóły stabilności i ograniczenia testu RX 9060](docs/STABILITY.md).
 
-**Regulacja → Podświetlenie karty (RGB)** otwiera standardowe okno z wyborem
-karty, trybu, gotowego koloru lub kanałów R/G/B 0–255 oraz jasności 0–100%.
-Wymaga uruchomionego **OpenRGB z włączonym lokalnym serwerem SDK** (domyślnie
-port 6742). Składnik jest opcjonalny: Radeoner nie instaluje OpenRGB i nie
-łączy się z nim bez użycia Połącz. Od **1.04** przycisk **Pobierz OpenRGB**
-pobiera oficjalny ZIP 1.1 dla Windows 64-bit w wybrane miejsce, z kontrolą
-SHA-256, postępem i anulowaniem. Rozpakuj go i włącz serwer SDK w OpenRGB.
-[Instrukcja i ograniczenia RGB / English instructions](docs/RGB.md).
+W oknie **Regulacja → Podświetlenie karty (RGB)** wybierz **Połącz bezpośrednio
+z kartą** dla ASUS TUF Gaming Radeon RX 9070 XT. Ustaw kolor i jasność, a
+następnie zastosuj ustawienia. Inne zgodne karty mogą korzystać z opcjonalnego
+serwera SDK OpenRGB. [Bezpośrednie RGB](docs/NATIVE_RGB.md) · [Połączenie z OpenRGB](docs/RGB.md)
 
 **1.04:** The RGB dialog can download the official OpenRGB 1.1 Windows 64-bit
 portable ZIP to a chosen location, with hash verification and cancellation.

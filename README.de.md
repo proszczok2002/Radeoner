@@ -39,10 +39,10 @@ Wählen Sie Ihre GPU und öffnen Sie **Einstellungen → Aktualisierungen → AM
 - Optionale Start- und Intervallprüfungen für Updates; Änderungen werden vor
   der Installation angezeigt. Profile und Einstellungen bleiben erhalten.
 
-RGB verwendet weiterhin einen optionalen lokalen **OpenRGB-SDK-Server**.
-Radeoner kann dessen geprüftes offizielles ZIP herunterladen; Entpacken,
-Starten und Aktivieren des SDK-Servers erfolgen separat. Eine unabhängige
-Hardwareimplementierung ist in 1.06 nicht enthalten.
+Die ASUS TUF Gaming Radeon RX 9070 XT lässt sich direkt über den AMD-Treiber
+steuern. Wählen Sie unter **Regelung → Kartenbeleuchtung** die direkte
+Verbindung und danach Farbe und Helligkeit. Für andere unterstützte Karten
+steht der lokale OpenRGB-SDK-Server zur Verfügung.
 
 ## Tastatur und NVDA
 

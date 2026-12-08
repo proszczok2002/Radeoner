@@ -12,30 +12,43 @@ namespace Radeoner
         private readonly ComboBox devices = new ComboBox(), modes = new ComboBox(), preset = new ComboBox();
         private readonly NumericUpDown port = Number("rgb.port", 1, 65535, 6742), red = Number("rgb.red", 0, 255, 255), green = Number("rgb.green", 0, 255, 255), blue = Number("rgb.blue", 0, 255, 255), brightness = Number("rgb.brightness", 0, 100, 100);
         private readonly Button connect = Button("rgb.connect"), apply = Button("rgb.apply"), off = Button("rgb.off"), close = Button("dialog.closeName");
+        private readonly Button connectNative = Button("rgb.connectNative");
         private readonly Button download = Button("rgb.download"), cancelDownload = Button("rgb.downloadCancel");
         private CancellationTokenSource downloadCancellation;
         private CancellationTokenSource connectionCancellation;
         private readonly TextBox status = new TextBox { ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill };
         private readonly Label dimming = new Label { AutoSize = true, MaximumSize = new Size(680, 0) };
         private OpenRgbClient client;
-        private bool busy, changing, fitting;
+        private readonly INativeRgb native;
+        private readonly GpuInfo nativeGpu;
+        private bool busy, changing, fitting, nativeSelected;
         private volatile bool closing;
         private readonly int[][] colors = { new[] { 255, 255, 255 }, new[] { 255, 0, 0 }, new[] { 0, 255, 0 }, new[] { 0, 0, 255 }, new[] { 255, 130, 0 }, new[] { 160, 0, 255 } };
-        internal RgbDialog(Font font, string theme)
+        internal RgbDialog(Font font, string theme, INativeRgb native = null, GpuInfo gpu = null)
         {
+            if (native != null && gpu != null && EneLighting.SupportsBoard(gpu.Id))
+            {
+                this.native = native;
+                nativeGpu = gpu;
+            }
             Text = L.T("rgb.title") + " — Radeoner v" + L.Version; AccessibleName = Text; Font = font;
             AutoScaleMode = AutoScaleMode.Dpi; Size = new Size(800, 700); MinimumSize = new Size(560, 520); StartPosition = FormStartPosition.CenterParent; ShowInTaskbar = false;
             var viewport = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12), AutoScroll = true, AutoScrollMargin = new Size(0, 16) };
-            var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, RowCount = 11, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+            var layout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, RowCount = 12, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            for (int i = 0; i < 11; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            for (int i = 0; i < layout.RowCount; i++) layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             Controls.Add(viewport); viewport.Controls.Add(layout);
-            var instructions = new Label { Text = L.T("rgb.instructions"), AutoSize = true, MaximumSize = new Size(720, 0), Margin = new Padding(3, 3, 3, 12) };
+            var instructions = new Label { Text = L.T(this.native == null ? "rgb.instructions" : "rgb.nativeInstructions"), AutoSize = true, MaximumSize = new Size(720, 0), Margin = new Padding(3, 3, 3, 12) };
             layout.Controls.Add(instructions, 0, 0); layout.SetColumnSpan(instructions, 2);
-            var connection = new FlowLayoutPanel { AutoSize = true, WrapContents = true }; connection.Controls.Add(port); connection.Controls.Add(connect); Row(layout, 1, "rgb.port", connection);
+            if (this.native != null)
+            {
+                layout.Controls.Add(connectNative, 0, 1); layout.SetColumnSpan(connectNative, 2);
+                connectNative.Click += async (s, e) => await ConnectNative();
+            }
+            var connection = new FlowLayoutPanel { AutoSize = true, WrapContents = true }; connection.Controls.Add(port); connection.Controls.Add(connect); Row(layout, 2, "rgb.port", connection);
             foreach (var box in new[] { devices, modes, preset }) { box.DropDownStyle = ComboBoxStyle.DropDownList; box.Dock = DockStyle.Fill; }
             devices.AccessibleName = L.T("rgb.device"); modes.AccessibleName = L.T("rgb.mode"); preset.AccessibleName = L.T("rgb.preset");
-            Row(layout, 2, "rgb.device", devices); Row(layout, 3, "rgb.mode", modes); Row(layout, 4, "rgb.preset", preset);
+            Row(layout, 3, "rgb.device", devices); Row(layout, 4, "rgb.mode", modes); Row(layout, 5, "rgb.preset", preset);
             preset.Items.AddRange(new object[] { L.T("rgb.white"), L.T("rgb.red"), L.T("rgb.green"), L.T("rgb.blue"), L.T("rgb.orange"), L.T("rgb.purple"), L.T("rgb.custom") }); preset.SelectedIndex = 0;
             var channels = new FlowLayoutPanel { AutoSize = true, WrapContents = true };
             foreach (var pair in new[] { Tuple.Create("R", red), Tuple.Create("G", green), Tuple.Create("B", blue) })
@@ -43,13 +56,13 @@ namespace Radeoner
                 var channel = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
                 channel.Controls.Add(new Label { Text = pair.Item1, AutoSize = true, Margin = new Padding(3, 6, 3, 3) }); channel.Controls.Add(pair.Item2); channels.Controls.Add(channel);
             }
-            Row(layout, 5, "rgb.channels", channels); Row(layout, 6, "rgb.brightness", brightness);
-            layout.Controls.Add(dimming, 0, 7); layout.SetColumnSpan(dimming, 2);
+            Row(layout, 6, "rgb.channels", channels); Row(layout, 7, "rgb.brightness", brightness);
+            layout.Controls.Add(dimming, 0, 8); layout.SetColumnSpan(dimming, 2);
             var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = true }; actions.Controls.Add(apply); actions.Controls.Add(off); actions.Controls.Add(close);
-            layout.Controls.Add(actions, 0, 8); layout.SetColumnSpan(actions, 2);
+            layout.Controls.Add(actions, 0, 9); layout.SetColumnSpan(actions, 2);
             var downloads = new FlowLayoutPanel { AutoSize = true, WrapContents = true }; downloads.Controls.Add(download); downloads.Controls.Add(cancelDownload);
-            layout.Controls.Add(downloads, 0, 9); layout.SetColumnSpan(downloads, 2);
-            status.AccessibleName = L.T("rgb.status"); status.Text = L.T("rgb.ready"); status.MinimumSize = new Size(0, Math.Max(100, Font.Height * 3)); layout.Controls.Add(status, 0, 10); layout.SetColumnSpan(status, 2);
+            layout.Controls.Add(downloads, 0, 10); layout.SetColumnSpan(downloads, 2);
+            status.AccessibleName = L.T("rgb.status"); status.Text = L.T(this.native == null ? "rgb.ready" : "rgb.nativeReady"); status.MinimumSize = new Size(0, Math.Max(100, Font.Height * 3)); layout.Controls.Add(status, 0, 11); layout.SetColumnSpan(status, 2);
             connect.Click += async (s, e) => await Connect(); apply.Click += async (s, e) => await Apply(false); off.Click += async (s, e) => await Apply(true);
             download.Click += async (s, e) => await Download(); cancelDownload.Click += (s, e) => { if (downloadCancellation != null) downloadCancellation.Cancel(); };
             close.DialogResult = DialogResult.Cancel; CancelButton = close;
@@ -68,7 +81,7 @@ namespace Radeoner
                 if (connectionCancellation != null) connectionCancellation.Cancel();
                 if (client != null) client.Dispose();
             };
-            Shown += (s, e) => { Accessibility.FitNativeCombos(this); FitLayout(layout); connect.Focus(); };
+            Shown += (s, e) => { Accessibility.FitNativeCombos(this); FitLayout(layout); (this.native == null ? connect : connectNative).Focus(); };
             viewport.ClientSizeChanged += (s, e) => FitLayout(layout);
             FitLayout(layout);
             Accessibility.Order(this); Appearance.Apply(this, theme); Appearance.FollowSystem(this, theme); UpdateActions();
@@ -100,10 +113,17 @@ namespace Radeoner
         { var control = new NumericUpDown { Minimum = min, Maximum = max, Value = value, Width = 115, AccessibleName = L.T(key), AccessibleDescription = L.T("ui.range", new IntRange(min, max, 1)) }; Accessibility.Number(control); return control; }
         private static void Row(TableLayoutPanel panel, int row, string key, Control control)
         { panel.Controls.Add(new Label { Text = L.T(key), AutoSize = true, Margin = new Padding(3, 7, 12, 6) }, 0, row); panel.Controls.Add(control, 1, row); }
+        private void FocusStatus()
+        {
+            Accessibility.EnsureVisible(status);
+            status.Select();
+            status.Focus();
+            status.SelectAll();
+        }
         private void UpdateActions()
         {
             bool selected = devices.SelectedItem is RgbDevice, color = modes.SelectedItem is RgbMode && ((RgbMode)modes.SelectedItem).CanColor;
-            connect.Enabled = port.Enabled = !busy; devices.Enabled = modes.Enabled = !busy && selected;
+            connectNative.Enabled = connect.Enabled = port.Enabled = !busy; devices.Enabled = modes.Enabled = !busy && selected;
             download.Enabled = !busy; cancelDownload.Visible = downloadCancellation != null; cancelDownload.Enabled = downloadCancellation != null;
             preset.Enabled = red.Enabled = green.Enabled = blue.Enabled = brightness.Enabled = !busy && color;
             apply.Enabled = !busy && color; off.Enabled = !busy && selected && ((RgbDevice)devices.SelectedItem).Modes.Any(m => m.CanColor || string.Equals(m.Name, "Off", StringComparison.OrdinalIgnoreCase));
@@ -134,6 +154,7 @@ namespace Radeoner
             var cancellation = connectionCancellation.Token;
             try
             {
+                nativeSelected = false;
                 if (client != null) { client.Dispose(); client = null; }
                 devices.Items.Clear();
                 modes.Items.Clear();
@@ -170,24 +191,72 @@ namespace Radeoner
                 {
                     UpdateActions();
                     if (devices.Items.Count > 0) devices.Focus();
-                    else { status.Focus(); status.SelectAll(); }
+                    else FocusStatus();
+                }
+            }
+        }
+        private async Task ConnectNative()
+        {
+            if (busy) return;
+            nativeSelected = false;
+            busy = true;
+            status.Text = L.T("rgb.nativeConnecting");
+            FocusStatus();
+            UpdateActions();
+            try
+            {
+                if (client != null) { client.Dispose(); client = null; }
+                devices.Items.Clear();
+                modes.Items.Clear();
+                int color = await Task.Run(() => native.ReadLighting(nativeGpu.Index, nativeGpu.Id));
+                if (closing || IsDisposed || Disposing) return;
+                nativeSelected = true;
+                var device = new RgbDevice { Name = EneLighting.BoardName };
+                device.Modes.Add(new RgbMode { Name = L.T("rgb.nativeStatic"), Flags = 32 });
+                device.Colors.Add((uint)color);
+                devices.Items.Add(device);
+                devices.SelectedIndex = 0;
+                status.Text = L.T("rgb.nativeConnected");
+            }
+            catch (Exception ex)
+            {
+                if (!closing && !IsDisposed && !Disposing) status.Text = L.T("rgb.failed", ex.Message);
+            }
+            finally
+            {
+                busy = false;
+                if (!closing && !IsDisposed && !Disposing)
+                {
+                    UpdateActions();
+                    if (nativeSelected) devices.Focus();
+                    else FocusStatus();
                 }
             }
         }
         private async Task Apply(bool turnOff)
         {
             var device = devices.SelectedItem as RgbDevice; var mode = modes.SelectedItem as RgbMode;
-            if (busy || client == null || device == null || (!turnOff && mode == null)) return;
+            if (busy || (client == null && !nativeSelected) || device == null || (!turnOff && mode == null)) return;
             var connection = client;
-            busy = true; UpdateActions(); status.Text = L.T("rgb.sending");
+            busy = true;
+            status.Text = L.T("rgb.sending");
+            FocusStatus();
+            UpdateActions();
             int index = mode == null ? -1 : device.Modes.IndexOf(mode), r = (int)red.Value, g = (int)green.Value, b = (int)blue.Value, level = (int)brightness.Value;
             try
             {
-                await Task.Run(() => connection.Apply(device, index, r, g, b, level, turnOff));
-                if (!closing && !IsDisposed && !Disposing) { status.Text = L.T("rgb.sent"); status.Focus(); }
+                if (connection != null)
+                    await Task.Run(() => connection.Apply(device, index, r, g, b, level, turnOff));
+                else
+                    await Task.Run(() => native.SetLighting(nativeGpu.Index, nativeGpu.Id, turnOff ? 0 : EneLighting.Color(r, g, b, level)));
+                if (!closing && !IsDisposed && !Disposing) status.Text = L.T(connection == null ? "rgb.nativeSent" : "rgb.sent");
             }
-            catch (Exception ex) { if (!closing && !IsDisposed && !Disposing) { status.Text = L.T("rgb.failed", ex.Message); if (client != null) client.Dispose(); client = null; devices.Items.Clear(); modes.Items.Clear(); status.Focus(); status.SelectAll(); } }
-            finally { busy = false; if (!closing && !IsDisposed && !Disposing) UpdateActions(); }
+            catch (Exception ex) { if (!closing && !IsDisposed && !Disposing) { status.Text = L.T("rgb.failed", ex.Message); if (client != null) client.Dispose(); client = null; nativeSelected = false; devices.Items.Clear(); modes.Items.Clear(); } }
+            finally
+            {
+                busy = false;
+                if (!closing && !IsDisposed && !Disposing) { UpdateActions(); FocusStatus(); }
+            }
         }
         private async Task Download()
         {
@@ -227,7 +296,7 @@ namespace Radeoner
         }
         protected override bool ProcessCmdKey(ref Message msg, Keys keys)
         {
-            if (keys == Keys.F6) { status.Focus(); status.SelectAll(); return true; }
+            if (keys == Keys.F6) { FocusStatus(); return true; }
             if (keys == (Keys.Control | Keys.Enter)) { if (apply.Enabled) apply.PerformClick(); return true; }
             return base.ProcessCmdKey(ref msg, keys);
         }

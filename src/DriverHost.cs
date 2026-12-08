@@ -23,6 +23,7 @@ namespace Radeoner
         [DataMember] internal string Status, Error;
         [DataMember] internal List<GpuInfo> Gpus;
         [DataMember] internal Snapshot Snapshot;
+        [DataMember] internal int Color;
     }
     internal static class DriverWire
     {
@@ -70,6 +71,13 @@ namespace Radeoner
                                 case "fan": backend.WriteFan(request.Gpu, request.Fan); break;
                                 case "zero": backend.WriteZeroRpm(request.Gpu, request.Flag); break;
                                 case "reset": backend.Reset(request.Gpu); break;
+                                case "rgb-read":
+                                case "rgb-set":
+                                    var lighting = backend as INativeRgb;
+                                    if (lighting == null) throw new InvalidOperationException(L.T("rgb.nativeUnavailable"));
+                                    if (request.Operation == "rgb-read") result.Color = lighting.ReadLighting(request.Gpu, request.Id);
+                                    else lighting.SetLighting(request.Gpu, request.Id, request.Value);
+                                    break;
                                 default: throw new InvalidOperationException(L.T("driver.workerProtocol"));
                             }
                         }
@@ -84,13 +92,13 @@ namespace Radeoner
     }
     // ADLX lives entirely in this owned child process. Native crashes and stalled
     // calls therefore cannot take down the UI or block its message loop.
-    internal sealed class IsolatedBackend : IBackend, ISensorBackend
+    internal sealed class IsolatedBackend : IBackend, ISensorBackend, INativeRgb
     {
         private readonly object gate = new object();
         private readonly string executable, arguments;
         private readonly int timeout;
         private Process worker;
-        private bool disposed, writeBlocked;
+        private bool disposed, writeBlocked, lightingWriteBlocked;
         private DateTime retryAfter;
         public List<GpuInfo> Gpus { get; private set; }
         public string Status { get; private set; }
@@ -123,7 +131,9 @@ namespace Radeoner
             lock (gate)
             {
                 if (disposed) throw new ObjectDisposedException("IsolatedBackend");
-                if (!read && writeBlocked) throw new InvalidOperationException(L.T("driver.workerReadFirst"));
+                bool lighting = request.Operation == "rgb-set";
+                if (!read && (lighting ? lightingWriteBlocked : writeBlocked))
+                    throw new InvalidOperationException(L.T("driver.workerReadFirst"));
                 DriverResponse result;
                 try
                 {
@@ -136,7 +146,7 @@ namespace Radeoner
                 }
                 catch (Exception ex)
                 {
-                    writeBlocked = true; retryAfter = DateTime.UtcNow.AddSeconds(2); Stop(); Diagnostics.Log("driver IPC " + request.Operation, ex);
+                    writeBlocked = lightingWriteBlocked = true; retryAfter = DateTime.UtcNow.AddSeconds(2); Stop(); Diagnostics.Log("driver IPC " + request.Operation, ex);
                     throw new InvalidOperationException(L.T("driver.workerFailure", ex.Message), ex);
                 }
                 if (result.Error != null) throw new InvalidOperationException(result.Error);
@@ -162,6 +172,16 @@ namespace Radeoner
         public void WriteFan(int gpu, IList<FanPoint> points) { Call(new DriverRequest { Operation = "fan", Gpu = gpu, Fan = new List<FanPoint>(points) }, false); }
         public void WriteZeroRpm(int gpu, bool value) { Call(new DriverRequest { Operation = "zero", Gpu = gpu, Flag = value }, false); }
         public void Reset(int gpu) { Call(new DriverRequest { Operation = "reset", Gpu = gpu }, false); }
+        public int ReadLighting(int gpu, string id)
+        {
+            lock (gate)
+            {
+                int color = Call(new DriverRequest { Operation = "rgb-read", Gpu = gpu, Id = id }, true).Color;
+                lightingWriteBlocked = false;
+                return color;
+            }
+        }
+        public void SetLighting(int gpu, string id, int color) { Call(new DriverRequest { Operation = "rgb-set", Gpu = gpu, Id = id, Value = color }, false); }
         private void Stop()
         {
             var owned = worker; worker = null; if (owned == null) return;

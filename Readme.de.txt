@@ -54,8 +54,10 @@ der ADLX-Profile. Strg+Umschalt+S speichert den Textbericht. Berichte vor dem
 öffentlichen Teilen prüfen, da sie Hardwarekennungen enthalten können.
 
 RGB
-Regelung > Kartenbeleuchtung. Derzeit wird ein lokaler OpenRGB-SDK-Server
-benötigt; eine unabhängige Hardwareimplementierung ist nicht Teil dieser Version.
+Regelung > Kartenbeleuchtung > Direkt mit der Grafikkarte verbinden steuert
+die ASUS TUF Gaming Radeon RX 9070 XT über den AMD-Treiber. Beenden Sie andere
+RGB-Programme oder deren Windows-Dienste vor dem Verbinden. Andere unterstützte
+Grafikkarten können über den OpenRGB-SDK-Server verbunden werden.
 OpenRGB herunterladen speichert ein geprüftes offizielles ZIP. Entpacken,
 OpenRGB.exe starten und den SDK-Server (üblicherweise Port 6742) aktivieren.
 Verbinden, GPU und Modus wählen, Farbe/Helligkeit festlegen, RGB anwenden.

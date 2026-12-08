@@ -260,6 +260,16 @@ internal const int Add_Back = 10;
 internal const int At_GPUList = 11;
 internal const int Add_Back_GPUList = 12;
 }
+internal static class IADLXI2C {
+internal const int Acquire = 0;
+internal const int Release = 1;
+internal const int QueryInterface = 2;
+internal const int Version = 3;
+internal const int IsSupported = 4;
+internal const int Read = 5;
+internal const int RepeatedStartRead = 6;
+internal const int Write = 7;
+}
 internal static class IADLXSystem {
 internal const int GetHybridGraphicsType = 0;
 internal const int GetGPUs = 1;

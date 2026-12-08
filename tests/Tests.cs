@@ -60,6 +60,19 @@ internal static partial class Tests
             if (args.Length == 1 && args[0] == "--capabilities") { RunCapabilityTests(); return 0; }
             if (args.Length == 1 && args[0] == "--languages") { RunLanguageTests(); return 0; }
             if (args.Length == 1 && args[0] == "--rgb") { RunRgbTests(); return 0; }
+            if (args.Length == 1 && args[0] == "--native-rgb") { RunNativeRgbTests(); return 0; }
+            if (args.Length == 1 && args[0] == "--native-rgb-read") return LiveNativeRgb(false);
+            if (args.Length == 1 && args[0] == "--native-rgb-live") return LiveNativeRgb(true);
+            if (args.Length == 2 && args[0] == "--nvda-native-rgb") return LiveNvdaNativeRgb(args[1]);
+            if (args.Length == 1 && args[0] == "--native-rgb-identify")
+            {
+                using (var backend = new AmdBackend())
+                {
+                    var target = backend.Gpus.Single(g => EneLighting.SupportsBoard(g.Id));
+                    Console.WriteLine("PASS ENE signature over ADLX: " + backend.IdentifyLighting(target.Index, target.Id));
+                }
+                return 0;
+            }
             if (args.Length == 1 && args[0] == "--amd") { RunAmdDriverTests(); return 0; }
             if (args.Length == 1 && args[0] == "--amd-background") { RunAmdBackgroundTests(); return 0; }
             if (args.Length == 1 && args[0] == "--read-amd-background")
@@ -244,6 +257,7 @@ internal static partial class Tests
             RunAccessibilityTests();
             RunStabilityTests();
             RunRgbTests();
+            RunNativeRgbTests();
             RunRgbDownloadTests();
             RunAmdBackgroundTests();
             RunFullAccessibilityTests();

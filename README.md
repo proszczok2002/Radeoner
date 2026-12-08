@@ -53,7 +53,7 @@ started. Radeoner reports whether a restart is required.
 | GPUs | Select an AMD GPU; integrated/discrete identification from the driver |
 | Monitoring | Native parameter/value list, live every second by default, including the tray |
 | Tuning | Percentage power limit, GPU/VRAM clocks, voltage and legacy performance states |
-| RGB | Color, brightness and off through an optional local OpenRGB SDK server |
+| RGB | Static color, brightness and off on ASUS TUF Gaming RX 9070 XT via ADLX, or through the optional OpenRGB SDK |
 | Cooling | Fan curve, Zero RPM, minimum/target RPM when exposed |
 | Profiles | JSON export/import with GPU/subsystem, unit and range validation |
 | Tray | Alt+F4 hides the window; the icon shows the GPU and actual readings |
@@ -148,7 +148,7 @@ with older updaters. F1 opens the full translated offline guide.
 Ctrl+Tab skips unavailable pages. Ctrl+1…5 keep their logical meaning; an
 unavailable page returns to Readings. Integrated GPUs never announce fans in
 the tray; other GPUs announce only valid RPM readings, including 0 RPM.
-RGB still requires OpenRGB: [native RGB status](docs/NATIVE_RGB.md).
+The ASUS TUF Gaming RX 9070 XT can connect [directly through the AMD driver](docs/NATIVE_RGB.md).
 The System theme follows the Windows app light/dark setting. Windows high contrast overrides the chosen theme. After moving the folder,
 turn Windows startup off and on again to register the new executable location.
 
@@ -200,8 +200,7 @@ last values are marked stale and reads are retried. `Radeoner.log` stays local.
 The helper exits with the app; no service is installed.
 [Stability and RX 9060 verification limits](docs/STABILITY.md).
 
-**Tuning → GPU lighting (RGB)** opens standard controls for device, mode,
-preset or R/G/B 0–255, and brightness 0–100%. This optional feature requires
-**OpenRGB with its local SDK server enabled** (default port 6742). Radeoner
-does not install OpenRGB or connect until Connect is selected.
-[RGB setup and limitations](docs/RGB.md).
+In **Tuning → GPU lighting (RGB)**, choose **Connect directly to the GPU**
+for the ASUS TUF Gaming Radeon RX 9070 XT. Select a color and brightness and
+apply the settings. Other supported GPUs can connect over the optional
+OpenRGB SDK. [Direct RGB](docs/NATIVE_RGB.md) · [OpenRGB setup](docs/RGB.md)

@@ -85,7 +85,11 @@ namespace Radeoner
             var tuningPage = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
             tuningPage.RowStyles.Add(new RowStyle(SizeType.AutoSize)); tuningPage.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             tuningPage.Controls.Add(rgb, 0, 0); tuningPage.Controls.Add(tuningFields, 0, 1);
-            rgb.Click += (s, e) => { using (var dialog = new RgbDialog(Font, settings.Theme)) dialog.ShowDialog(this); };
+            rgb.Click += (s, e) =>
+            {
+                using (var dialog = new RgbDialog(Font, settings.Theme, backend as INativeRgb, snapshot == null ? null : snapshot.Gpu))
+                    dialog.ShowDialog(this);
+            };
             AddTab(overview); AddTab(tuningPage); AddTab(fanFields); AddTab(report); AddTab(personalFields); layout.Controls.Add(tabs, 0, 2);
             var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true };
             actions.Controls.AddRange(new Control[] { apply, undo, factory, help, exit }); layout.Controls.Add(actions, 0, 3);
