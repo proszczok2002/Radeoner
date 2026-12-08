@@ -95,6 +95,10 @@ namespace Radeoner
             SetRegister(EffectMode, state[0]);
             SetRegister(DirectMode, state[1]);
             SetRegister(Commit, 1);
+            byte[] restored = Capture();
+            for (int i = 0; i < state.Length; i++)
+                if (restored[i] != state[i])
+                    throw new IOException(L.T("rgb.nativeUnconfirmed"));
         }
 
         internal void Apply(int color)

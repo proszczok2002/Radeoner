@@ -17,6 +17,8 @@ internal static partial class Tests
         internal readonly Dictionary<int, byte> Registers = new Dictionary<int, byte>();
         private int selected;
         internal int FailOnce = -1;
+        internal int IgnoreAfterFailure = -1;
+        private bool failed;
         internal int Commits;
 
         internal EneFixture()
@@ -42,7 +44,8 @@ internal static partial class Tests
                     return;
                 }
                 Check(bytes[0] == 1 && bytes.Length == 2, "Invalid ENE data command");
-                if (selected == FailOnce) { FailOnce = -1; throw new IOException("Fixture transfer failed."); }
+                if (selected == FailOnce) { FailOnce = -1; failed = true; throw new IOException("Fixture transfer failed."); }
+                if (failed && selected == IgnoreAfterFailure) return;
                 if (selected == 0x80A0) { Check(bytes[1] == 1, "Invalid ENE commit"); Commits++; }
                 else Registers[selected] = bytes[1];
             });
@@ -96,6 +99,12 @@ internal static partial class Tests
             try { controller.Apply(0x563412); }
             catch (IOException) { failed = true; }
             Check(failed && before.SequenceEqual(controller.Capture()) && fixture.Commits == 1, "Partial change was retained");
+
+            var ignored = new EneFixture { FailOnce = 0x8105, IgnoreAfterFailure = 0x8100 };
+            string expected = L.T("rgb.nativeRollback", "Fixture transfer failed.", L.T("rgb.nativeUnconfirmed"));
+            try { ignored.Controller().Apply(0x563412); }
+            catch (IOException ex) { Check(ex.Message == expected, "Unconfirmed rollback was reported as restored"); return; }
+            throw new Exception("Unconfirmed rollback was not reported");
         });
         Test("Direct RGB dialog is keyboard accessible and applies color and off to the selected card", () =>
         {
