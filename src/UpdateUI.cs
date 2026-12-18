@@ -39,38 +39,41 @@ namespace Radeoner
             var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = true }; actions.Controls.Add(checkUpdate); actions.Controls.Add(installUpdate); updateFields.Controls.Add(actions);
             updateStatus.Dock = DockStyle.None; updateStatus.Size = new Size(800, 110); updateFields.Controls.Add(updateStatus); updateFields.Controls.Add(updateNote);
             updateFields.Controls.Add(driverUpdate);
-            driverUpdate.Click += async (s, e) =>
-            {
-                var selected = snapshot == null ? null : snapshot.Gpu;
-                SetBusy(true);
-                try
-                {
-                    await FinishSensorRead();
-                    if (disposed) return;
-                    using (var dialog = new DriverUpdateDialog(selected, Font, settings.Theme, dirty))
-                    {
-                        dialog.ShowDialog(this);
-                        if (dialog.RefreshDriver && !disposed)
-                        {
-                            if (backend != null) { backend.Dispose(); backend = null; }
-                            loadingSelection = true;
-                            gpu.Items.Clear();
-                            loadingSelection = false;
-                            snapshot = sensors = null;
-                            lastApply = null;
-                            dirty = false;
-                            ClearFields(tuningFields);
-                            ClearFields(fanFields);
-                            await Initialize(selected == null ? null : selected.Id);
-                        }
-                    }
-                }
-                finally { SetBusy(false); }
-            };
+            driverUpdate.Click += async (s, e) => await ShowDriverUpdater();
             automaticUpdates.CheckedChanged += (s, e) => SaveUpdatePreferences(); updatesAtStartup.CheckedChanged += (s, e) => SaveUpdatePreferences(); updateMinutes.ValueChanged += (s, e) => SaveUpdatePreferences();
             checkUpdate.Click += async (s, e) => await CheckUpdates(true); installUpdate.Click += async (s, e) => await DownloadAndInstallUpdate();
             updateTimer.Tick += async (s, e) => await CheckUpdates(false);
             offerTimer.Tick += (s, e) => QueueUpdateOffer();
+        }
+        private async Task ShowDriverUpdater()
+        {
+            ShowFromTray();
+            if (busy || disposed) return;
+            var selected = snapshot == null ? null : snapshot.Gpu;
+            SetBusy(true);
+            try
+            {
+                await FinishSensorRead();
+                if (disposed) return;
+                using (var dialog = new DriverUpdateDialog(selected, Font, settings.Theme, dirty, true))
+                {
+                    dialog.ShowDialog(this);
+                    if (dialog.RefreshDriver && !disposed)
+                    {
+                        if (backend != null) { backend.Dispose(); backend = null; }
+                        loadingSelection = true;
+                        gpu.Items.Clear();
+                        loadingSelection = false;
+                        snapshot = sensors = null;
+                        lastApply = null;
+                        dirty = false;
+                        ClearFields(tuningFields);
+                        ClearFields(fanFields);
+                        await Initialize(selected == null ? null : selected.Id);
+                    }
+                }
+            }
+            finally { SetBusy(false); }
         }
         private void LocalizeUpdates()
         {
@@ -81,7 +84,7 @@ namespace Radeoner
             Accessibility.Number(updateMinutes);
             updateVersionLabel.Text = L.T("update.current", L.Version); updateNote.Text = L.T("update.note");
             SetButton(checkUpdate, "update.check", "update.checkName"); SetButton(installUpdate, "update.install", "update.installName");
-            SetButton(driverUpdate, "amd.title", "amd.title");
+            SetButton(driverUpdate, "amd.check", "amd.check");
             updateStatus.AccessibleName = L.T("update.statusName");
             updateStatus.Text = availableUpdate == null ? L.T("update.source") : L.T("update.available", availableUpdate.Manifest.DisplayVersion);
         }
@@ -181,6 +184,13 @@ namespace Radeoner
                 Announce(L.T("update.completed", plan.DisplayVersion));
                 SetBusy(false);
                 if (plan.SmokeExit) await RequestExit();
+                else
+                {
+                    SuggestStartupMigration = new Version(plan.OldVersion) <= new Version(1, 0, 10, 0);
+                    if (!Elevation.IsAdministrator)
+                        await RestartApplication(Application.ExecutablePath, "--launch-user " + Elevation.UserSid
+                            + (SuggestStartupMigration ? " --migrate-startup" : ""));
+                }
             }
             catch (Exception ex) { if (!disposed) Announce(L.T("update.installFailed", ex.Message)); }
             finally { SetBusy(false); }

@@ -1,5 +1,7 @@
 using System;
 using System.Drawing;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -34,6 +36,65 @@ namespace Radeoner
     }
     internal static class Appearance
     {
+        private sealed class ThemeState { internal string Theme; internal bool Dark; }
+        private static readonly ConditionalWeakTable<Control, ThemeState> Themes = new ConditionalWeakTable<Control, ThemeState>();
+        private static readonly Color DarkField = Color.FromArgb(43, 43, 46);
+        private static readonly Color DarkText = Color.FromArgb(242, 242, 242);
+        [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+        internal static string ThemeFor(Form form)
+        {
+            ThemeState state;
+            if (form != null && Themes.TryGetValue(form, out state)) return state.Theme ?? "system";
+            foreach (Form open in Application.OpenForms) if (open is MainForm) return ((MainForm)open).ThemeName;
+            return AppSettings.Load(AppSettings.DefaultPath).Theme;
+        }
+        private static ThemeState Track(Control control)
+        {
+            return Themes.GetValue(control, item =>
+            {
+                item.HandleCreated += (s, e) =>
+                {
+                    if (Themes.GetOrCreateValue(item).Dark) QueueNativeTheme(item);
+                };
+                return new ThemeState();
+            });
+        }
+        private static void QueueNativeTheme(Control control)
+        {
+            if (!control.IsHandleCreated || control.IsDisposed || control.Disposing) return;
+            control.BeginInvoke((Action)(() =>
+            {
+                if (!control.IsDisposed && !control.Disposing) ApplyNative(control, Themes.GetOrCreateValue(control).Dark);
+            }));
+        }
+        private static void ApplyNative(Control control, bool dark)
+        {
+            if (!control.IsHandleCreated) return;
+            int enabled = dark ? 1 : 0;
+            if (DwmSetWindowAttribute(control.Handle, 20, ref enabled, sizeof(int)) != 0)
+                DwmSetWindowAttribute(control.Handle, 19, ref enabled, sizeof(int));
+        }
+        internal static void ApplyMenu(ContextMenuStrip menu, string theme)
+        {
+            bool dark = Dark(theme);
+            if (dark) menu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors()) { RoundedEdges = false };
+            else menu.RenderMode = ToolStripRenderMode.System;
+            menu.BackColor = dark ? DarkField : SystemColors.Menu;
+            menu.ForeColor = dark ? DarkText : SystemColors.MenuText;
+            foreach (ToolStripItem item in menu.Items) { item.BackColor = menu.BackColor; item.ForeColor = menu.ForeColor; }
+        }
+        private sealed class DarkMenuColors : ProfessionalColorTable
+        {
+            public override Color MenuItemSelected { get { return Color.FromArgb(72, 72, 80); } }
+            public override Color MenuItemBorder { get { return Color.FromArgb(145, 145, 152); } }
+            public override Color MenuBorder { get { return MenuItemBorder; } }
+            public override Color ToolStripDropDownBackground { get { return DarkField; } }
+            public override Color ImageMarginGradientBegin { get { return DarkField; } }
+            public override Color ImageMarginGradientMiddle { get { return DarkField; } }
+            public override Color ImageMarginGradientEnd { get { return DarkField; } }
+            public override Color SeparatorDark { get { return MenuItemBorder; } }
+            public override Color SeparatorLight { get { return DarkField; } }
+        }
         internal static Func<bool> TestSystemDark;
         internal static Func<bool> TestHighContrast;
         internal static bool HighContrast { get { return TestHighContrast != null ? TestHighContrast() : SystemInformation.HighContrast; } }
@@ -60,8 +121,9 @@ namespace Radeoner
             if (root.IsDisposed || root.Disposing) return;
             bool dark = Dark(theme), system = theme == "system" && !dark || HighContrast;
             Color background = system ? SystemColors.Control : dark ? Color.FromArgb(30, 30, 32) : Color.FromArgb(248, 248, 248);
-            Color field = system ? SystemColors.Window : dark ? Color.FromArgb(43, 43, 46) : Color.White;
-            Color foreground = system ? SystemColors.ControlText : dark ? Color.FromArgb(242, 242, 242) : Color.FromArgb(24, 24, 24);
+            Color field = system ? SystemColors.Window : dark ? DarkField : Color.White;
+            Color foreground = system ? SystemColors.ControlText : dark ? DarkText : Color.FromArgb(24, 24, 24);
+            if (root is Form) Track(root).Theme = theme;
             root.SuspendLayout();
             try { ApplyRecursive(root, dark, background, field, foreground, system); }
             finally { root.ResumeLayout(true); }
@@ -88,11 +150,25 @@ namespace Radeoner
             if (themedCheck != null) themedCheck.DarkTheme = dark;
             var combo = control as ComboBox;
             if (combo != null) combo.FlatStyle = system ? FlatStyle.Standard : FlatStyle.Flat;
+            var themedCombo = control as NavigationComboBox;
+            if (themedCombo != null)
+            {
+                if (dark && themedCombo.ItemHeight != themedCombo.Font.Height + 4)
+                    themedCombo.ItemHeight = themedCombo.Font.Height + 4;
+                themedCombo.DrawMode = dark ? DrawMode.OwnerDrawFixed : DrawMode.Normal;
+            }
             var page = control as TabPage;
             if (page != null) page.UseVisualStyleBackColor = system;
             var tabs = control as TabControl;
             if (tabs != null) tabs.DrawMode = system ? TabDrawMode.Normal : TabDrawMode.OwnerDrawFixed;
+            var sensors = control as SensorView;
+            if (sensors != null) sensors.OwnerDraw = dark;
             foreach (Control child in control.Controls) ApplyRecursive(child, dark, background, field, text, system);
+            if (control is Form)
+            {
+                var state = Track(control);
+                if (state.Dark != dark) { state.Dark = dark; QueueNativeTheme(control); }
+            }
             control.Invalidate();
         }
         internal static void DrawTab(TabControl tabs, DrawItemEventArgs e)

@@ -63,12 +63,43 @@ internal static partial class Tests
                     var install = controls.OfType<Button>().Single(b => b.AccessibleName == L.T("amd.install"));
                     Check(details.ReadOnly && details.Text.Contains("32.0.12345.67") && details.Focused, "Installed driver is not readable at first focus");
                     Check(!prepare.Enabled && !install.Enabled, "Unverified package could be installed");
-                    foreach (Control control in controls.Where(c => c.Enabled && (c is Button || c is TextBox)))
+                    foreach (Control control in controls.Where(c => c.Visible && c.Enabled && (c is Button || c is TextBox)))
                         CheckFocusVisible(control, "AMD packages/" + language);
                     dialog.Close();
                 }
             }
             L.Load("pl");
+        });
+        Test("Driver check shows an inline result and only enables the next available action", () =>
+        {
+            L.Load("en");
+            try
+            {
+                SystemDialogs.TestShow = (title, body, question) => { throw new Exception("Driver check opened a modal dialog"); };
+                using (var dialog = new DriverUpdateDialog(new GpuInfo { Name = "Fixture", Id = TestInstanceId, Driver = "32.0.10000.0" },
+                    SystemFonts.MessageBoxFont, "dark"))
+                {
+                    dialog.Opacity = 0;
+                    dialog.Show(); Application.DoEvents();
+                    var page = Field<TextBox>(dialog, "page"); var status = Field<TextBox>(dialog, "details");
+                    var download = Field<Button>(dialog, "download"); var install = Field<Button>(dialog, "install");
+                    var close = Field<Button>(dialog, "close"); var check = Field<Button>(dialog, "check");
+                    Field<Button>(dialog, "choosePage").PerformClick();
+                    Check(page.Visible && page.Focused && dialog.AcceptButton == check, "Manual AMD page is not reachable by keyboard");
+                    page.Text = TestAmdPage;
+                    dialog.CheckOffer = (address, token) => System.Threading.Tasks.Task.FromResult(new AmdDriverOffer
+                    { Release = new Version(26, 11, 2), StoreVersions = new[] { new Version(32, 0, 11000, 0) } });
+                    Pump((System.Threading.Tasks.Task)Call(dialog, "Check"));
+                    Check(download.Enabled && !install.Enabled && status.Focused && status.Text.Contains("26.11.2"), "Update does not offer download inline");
+                    dialog.CheckOffer = (address, token) => System.Threading.Tasks.Task.FromResult(new AmdDriverOffer
+                    { Release = new Version(26, 11, 2), StoreVersions = new[] { new Version(32, 0, 10000, 0) } });
+                    Pump((System.Threading.Tasks.Task)Call(dialog, "Check"));
+                    Check(status.Text == L.T("amd.current") && !download.Enabled && !install.Enabled
+                        && close.AccessibleName == L.T("amd.ok") && dialog.AcceptButton == close, "Up-to-date state does not end in a single OK");
+                    close.PerformClick();
+                }
+            }
+            finally { SystemDialogs.TestShow = null; L.Load("pl"); }
         });
     }
 }

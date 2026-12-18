@@ -48,17 +48,56 @@ namespace Radeoner
             }
             Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-            Application.ThreadException += (sender, e) => { Diagnostics.Log("UI exception", e.Exception); MessageBox.Show(e.Exception.Message, L.T("driver.123"), MessageBoxButtons.OK, MessageBoxIcon.Error); };
+            Application.ThreadException += (sender, e) => { Diagnostics.Log("UI exception", e.Exception); SystemDialogs.Info(null, e.Exception.Message, L.T("driver.123")); };
             AppDomain.CurrentDomain.UnhandledException += (sender, e) => Diagnostics.Log("unhandled exception", e.ExceptionObject as Exception ?? new Exception(Convert.ToString(e.ExceptionObject)));
             string completePlan = null;
             for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--complete-update") completePlan = Path.GetFullPath(args[i + 1]);
             string mutexName = @"Local\Radeoner-SingleInstance";
             if (completePlan != null && UpdateInstall.ReadPlan(completePlan).SmokeExit) mutexName += "-Smoke-" + UpdateFeed.Hash(System.Text.Encoding.UTF8.GetBytes(completePlan));
+            string executable = Application.ExecutablePath;
+            string arguments = string.Join(" ", Array.ConvertAll(args, UpdateInstall.Quote));
+            int launchUserIndex = Array.IndexOf(args, "--launch-user");
+            string launchUser = launchUserIndex >= 0 && launchUserIndex + 1 < args.Length ? args[launchUserIndex + 1] : null;
+            if (completePlan == null && !Elevation.IsAdministrator && Array.IndexOf(args, "--tray") < 0
+                && TrayIcon.SignalShow(Array.IndexOf(args, "--driver-update") >= 0)) return 0;
+            MainForm form;
             using (var mutex = new Mutex(false, mutexName))
             {
-                if (!mutex.WaitOne(0, false)) { TrayIcon.SignalShow(); return 0; }
-                try { Application.Run(new MainForm(Array.IndexOf(args, "--tray") >= 0) { UpdateCompletionPlan = completePlan, UpdateWasRolledBack = Array.IndexOf(args, "--update-rolled-back") >= 0 }); } finally { mutex.ReleaseMutex(); }
+                bool acquired;
+                try { acquired = mutex.WaitOne(0, false); } catch (AbandonedMutexException) { acquired = true; }
+                if (!acquired)
+                {
+                    if (Array.IndexOf(args, "--tray") < 0) TrayIcon.SignalShow(Array.IndexOf(args, "--driver-update") >= 0);
+                    return 0;
+                }
+                try
+                {
+                    if (completePlan == null)
+                    {
+                        string installed = null;
+                        try { installed = ScheduledStartup.InstalledCopyFor(executable); }
+                        catch (Exception ex) { Diagnostics.Log("autostart location", ex); }
+                        if (installed != null || !Elevation.IsAdministrator)
+                        {
+                            mutex.ReleaseMutex();
+                            acquired = false;
+                            if (launchUser == null && !Elevation.IsAdministrator)
+                                arguments += " --launch-user " + Elevation.UserSid;
+                            return Elevation.Launch(installed ?? executable, arguments);
+                        }
+                    }
+                    form = new MainForm(Array.IndexOf(args, "--tray") >= 0)
+                    {
+                        UpdateCompletionPlan = completePlan, UpdateWasRolledBack = Array.IndexOf(args, "--update-rolled-back") >= 0,
+                        SuggestStartupMigration = Array.IndexOf(args, "--migrate-startup") >= 0,
+                        OpenDriverUpdater = Array.IndexOf(args, "--driver-update") >= 0,
+                        DifferentAdministrator = launchUser != null && launchUser != Elevation.UserSid
+                    };
+                    using (form) Application.Run(form);
+                }
+                finally { if (acquired) mutex.ReleaseMutex(); }
             }
+            if (form.RestartExecutable != null) return Elevation.Launch(form.RestartExecutable, form.RestartArguments ?? "");
             return 0;
         }
     }

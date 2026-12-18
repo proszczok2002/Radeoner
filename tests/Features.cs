@@ -16,9 +16,9 @@ internal static partial class Tests
         var folder = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "feature-tests");
         Directory.CreateDirectory(folder); return Path.Combine(folder, name);
     }
-    private static T Field<T>(MainForm form, string name) { return (T)typeof(MainForm).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(form); }
+    private static T Field<T>(Form form, string name) { return (T)form.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).GetValue(form); }
     private static void SetField(MainForm form, string name, object value) { typeof(MainForm).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic).SetValue(form, value); }
-    private static object Call(MainForm form, string method, params object[] args) { return typeof(MainForm).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, args); }
+    private static object Call(Form form, string method, params object[] args) { return form.GetType().GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(form, args); }
     private static MainForm TestForm(string name)
     {
         string file = TestFile(name + ".settings.json"); if (File.Exists(file)) File.Delete(file);

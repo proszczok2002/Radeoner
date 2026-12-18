@@ -51,6 +51,18 @@ namespace Radeoner
         internal static int Show(IWin32Window owner, string title, string instruction, string content, bool question, params DialogAction[] actions)
         {
             if (TestShow != null) return TestShow(instruction, content, question);
+            var form = owner as Form ?? Form.ActiveForm;
+            string theme = Appearance.ThemeFor(form);
+            if (TestCreated == null && Appearance.Dark(theme))
+            {
+                string body = string.Equals(title, instruction, StringComparison.Ordinal) ? content : instruction + "\r\n\r\n" + content;
+                using (var dialog = new DetailsDialog(title, body, form == null ? System.Drawing.SystemFonts.MessageBoxFont : form.Font,
+                    theme, question: question, extraActions: actions))
+                {
+                    DialogResult answer = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+                    return answer == DialogResult.Yes ? 6 : question ? 7 : 8;
+                }
+            }
             var strings = new List<IntPtr>(); IntPtr buttons = IntPtr.Zero;
             try
             {

@@ -48,6 +48,7 @@ namespace Radeoner
         [DataMember(Order = 5)] public bool CheckUpdates = true;
         [DataMember(Order = 6)] public bool CheckUpdatesOnStartup = true;
         [DataMember(Order = 7)] public int UpdateIntervalMinutes = 60;
+        [DataMember(Order = 8, EmitDefaultValue = false)] public bool StartupMigrated;
         [OnDeserializing]
         private void Defaults(StreamingContext context)
         { RefreshSensors = true; CheckUpdates = true; CheckUpdatesOnStartup = true; UpdateIntervalMinutes = 60; }
@@ -74,20 +75,36 @@ namespace Radeoner
     public sealed class StartupRegistration
     {
         private readonly string keyPath, valueName, executable;
-        public StartupRegistration(string executablePath) : this(executablePath, @"Software\Microsoft\Windows\CurrentVersion\Run", "Radeoner") { }
+        private readonly bool useScheduler;
+        public StartupRegistration(string executablePath) : this(executablePath, @"Software\Microsoft\Windows\CurrentVersion\Run", "Radeoner") { useScheduler = true; }
         internal StartupRegistration(string executablePath, string registryPath, string name)
         { executable = Path.GetFullPath(executablePath); keyPath = registryPath; valueName = name; }
         public string Command { get { return "\"" + executable + "\" --tray"; } }
         public bool Enabled
         {
-            get { using (var key = Registry.CurrentUser.OpenSubKey(keyPath)) return key != null && key.GetValue(valueName) is string; }
+            get { return useScheduler ? ScheduledStartup.Enabled : LegacyEnabled; }
         }
+        internal bool LegacyEnabled
+        { get { using (var key = Registry.CurrentUser.OpenSubKey(keyPath)) return key != null && key.GetValue(valueName) is string; } }
+        internal bool NeedsMigration { get { return useScheduler && LegacyEnabled && !Enabled; } }
         public bool UsesCurrentLocation
         {
-            get { using (var key = Registry.CurrentUser.OpenSubKey(keyPath)) return key != null && string.Equals(key.GetValue(valueName) as string, Command, StringComparison.OrdinalIgnoreCase); }
+            get
+            {
+                if (useScheduler) return Enabled && (ScheduledStartup.InstalledCopyFor(executable) != null || ScheduledStartup.IsInstalledExecutable(executable));
+                using (var key = Registry.CurrentUser.OpenSubKey(keyPath))
+                    return key != null && string.Equals(key.GetValue(valueName) as string, Command, StringComparison.OrdinalIgnoreCase);
+            }
         }
         public void SetEnabled(bool enabled)
         {
+            if (useScheduler)
+            {
+                ScheduledStartup.SetEnabled(executable, enabled);
+                using (var current = Registry.CurrentUser.OpenSubKey(keyPath, true))
+                    if (current != null) current.DeleteValue(valueName, false);
+                return;
+            }
             if (enabled && (Command.Length > 260 || executable.IndexOf('"') >= 0)) throw new InvalidOperationException(L.T("startup.pathLong"));
             using (var key = Registry.CurrentUser.CreateSubKey(keyPath))
             { if (enabled) key.SetValue(valueName, Command, RegistryValueKind.String); else key.DeleteValue(valueName, false); }

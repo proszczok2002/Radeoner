@@ -35,21 +35,25 @@ older ADLX cards already expose adjustable GPU and VRAM performance states.
 If ADLX initialization fails, Windows inventory can still list AMD adapters and
 their installed driver versions.
 
-**Update through Radeoner.** Select a GPU and open Settings → Updates →
-AMD driver updates. Check the AMD product page. If the address is empty or
-incorrect, paste the English AMD product driver page. Read the AMD license
-before selecting Download and check package. AMD can list several Windows
-driver versions in one release. Radeoner uses Windows SetupAPI to identify
-the signed display INF for the selected adapter and compares its version
-with the installed one.
+**Update through Radeoner.** Select a GPU and choose **Check for AMD driver
+updates** in Settings or the tray menu. If the driver is current, choose **OK**.
+If an update is available, choose **Download**, then **Install** in the same
+window. The download action accepts the AMD license linked there. Use
+**Change AMD product page** if the automatic product lookup cannot identify
+the card. Enter the English AMD driver page for that product. AMD can list
+several Windows driver versions in one release. Radeoner uses Windows SetupAPI
+to identify the compatible display INF and compares its version with the
+installed one.
 
-After your confirmation and the Windows administrator prompt, Radeoner
-rechecks the package signature, hashes, device and version, then asks
-Windows to install the graphics driver using the normal driver ranking.
+Windows requests administrator privileges when starting Radeoner. At download
+time Radeoner verifies the AMD signature and prepares the display driver.
+At installation it checks the device and installed version again, then asks
+Windows to install using its normal driver ranking.
 It extracts the display directory from the signed AMD executable as an
 archive. AMD Setup, chipset, NPU and separate audio installers are outside
 this workflow. Windows may install the display driver's runtime components
-declared in the INF. Radeoner clears the temporary files and reports
+declared in the INF. Radeoner uses its protected DriverDownloads folder under
+Program Files, clears the downloaded and extracted files and reports
 whether Windows needs a restart. On laptops and handhelds, check the PC
 manufacturer’s driver guidance.
 [AMD package and release notes](https://www.amd.com/en/resources/support-articles/release-notes/RN-RAD-WIN-26-11-2.html) ·
@@ -92,20 +96,23 @@ Starsze ADL jest osobnym API z kilkoma generacjami Overdrive. OpenRGB to osobna
 warstwa podświetlenia. Lokalny odczyt wykazał podpisany sterownik Radeon 880M
 32.0.32015.12012, ADLX 1.5.0.124 i ADL 7.26.20.1616.
 
-**Aktualizacja z Radeonera.** Wybierz kartę i otwórz Ustawienia → Aktualizacje →
-Aktualizacja sterownika AMD. Wybierz Sprawdź na stronie AMD. Gdy pole adresu
-jest puste lub nie prowadzi do właściwego produktu, wklej adres angielskiej
-strony sterowników tego produktu. Przeczytaj licencję AMD, a potem wybierz
-Pobierz i sprawdź pakiet. Jeden pakiet może zawierać różne wersje dla różnych
-kart. Windows dopasowuje podpisany INF grafiki do wybranej karty, a Radeoner
-porównuje wersję z zainstalowaną.
+**Aktualizacja z Radeonera.** Wybierz kartę i kliknij **Sprawdź aktualizację
+sterownika AMD** w Ustawieniach lub w menu ikony programu w zasobniku.
+Jeśli sterownik jest aktualny, wybierz **OK**. Jeśli jest aktualizacja,
+wybierz **Pobierz**, a potem **Zainstaluj** w tym samym oknie. Przycisk
+Pobierz akceptuje warunki licencji AMD dostępne w tym oknie. Jeśli Radeoner
+nie rozpozna produktu automatycznie, użyj **Zmień stronę produktu AMD**
+i wklej adres angielskiej strony sterowników tej karty. Windows dopasowuje
+INF grafiki do wybranej karty, a Radeoner porównuje jego wersję z zainstalowaną.
 
-Po potwierdzeniu instalacji Windows poprosi o uprawnienia administratora.
-Radeoner ponownie sprawdzi podpis, sumy, zgodność karty i wersję, po czym
-zleci Windows aktualizację według systemowej kolejności preferencji
-sterowników. Program używa folderu sterownika grafiki wyjętego z podpisanego
+Windows prosi o uprawnienia administratora podczas uruchamiania Radeonera.
+Przy pobieraniu Radeoner sprawdza podpis AMD i przygotowuje sterownik. Przy
+instalacji ponownie sprawdza kartę i zainstalowaną wersję, po czym zleca Windows
+aktualizację według systemowej kolejności preferencji. Program używa folderu
+sterownika grafiki wyjętego z podpisanego
 archiwum AMD. Podczas instalacji Windows może użyć wymaganych komponentów
-grafiki zgłoszonych przez INF. Radeoner sprząta pliki tymczasowe i informuje,
+grafiki zgłoszonych przez INF. Radeoner pobiera do własnego chronionego folderu
+DriverDownloads pod Program Files, sprząta pobrane i rozpakowane pliki i informuje,
 czy trzeba ponownie uruchomić komputer. Dla laptopa i konsoli przenośnej
 sprawdź też zalecenia producenta urządzenia.
 [Sterowniki AMD](https://www.amd.com/en/support/download/drivers.html) ·
