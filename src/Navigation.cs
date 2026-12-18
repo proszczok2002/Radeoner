@@ -7,6 +7,19 @@ namespace Radeoner
     internal sealed class NavigationComboBox : ComboBox
     {
         internal Action<int> Navigate;
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            if (DrawMode == DrawMode.Normal || Radeoner.Appearance.HighContrast) { base.OnDrawItem(e); return; }
+            bool selected = (e.State & DrawItemState.Selected) != 0;
+            bool disabled = !Enabled || (e.State & DrawItemState.Disabled) != 0;
+            var background = selected && !disabled ? System.Drawing.Color.FromArgb(72, 72, 80) : BackColor;
+            var text = disabled ? System.Drawing.Color.FromArgb(175, 175, 180) : ForeColor;
+            using (var fill = new System.Drawing.SolidBrush(background)) e.Graphics.FillRectangle(fill, e.Bounds);
+            if (e.Index >= 0)
+                TextRenderer.DrawText(e.Graphics, GetItemText(Items[e.Index]), Font, e.Bounds, text,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            if ((e.State & DrawItemState.Focus) != 0) ControlPaint.DrawFocusRectangle(e.Graphics, e.Bounds, text, background);
+        }
         protected override bool ProcessCmdKey(ref Message msg, Keys keys)
         {
             int direction = NavigationTabs.Direction(keys);
@@ -27,7 +40,8 @@ namespace Radeoner
                 var last = GetTabRect(TabCount - 1);
                 if (last.Right < ClientSize.Width - 8)
                     using (var graphics = print ? System.Drawing.Graphics.FromHdc(message.WParam) : System.Drawing.Graphics.FromHwnd(Handle))
-                    using (var brush = new System.Drawing.SolidBrush(BackColor)) graphics.FillRectangle(brush, last.Right + 1, 0, ClientSize.Width - last.Right - 1, last.Bottom + 1);
+                    using (var brush = new System.Drawing.SolidBrush(BackColor))
+                        graphics.FillRectangle(brush, last.Right, 0, ClientSize.Width - last.Right, last.Bottom + 2);
             }
         }
         internal static int Direction(Keys keys)
@@ -47,6 +61,17 @@ namespace Radeoner
             View = View.Details; FullRowSelect = true; HideSelection = false; MultiSelect = true;
             HeaderStyle = ColumnHeaderStyle.Nonclickable; Dock = DockStyle.Fill;
             Columns.Add("", 260); Columns.Add("", 500);
+            DrawColumnHeader += (s, e) =>
+            {
+                using (var fill = new System.Drawing.SolidBrush(BackColor)) e.Graphics.FillRectangle(fill, e.Bounds);
+                using (var border = new System.Drawing.Pen(System.Drawing.Color.DimGray))
+                    e.Graphics.DrawLine(border, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+                var textBounds = System.Drawing.Rectangle.Inflate(e.Bounds, -6, 0);
+                TextRenderer.DrawText(e.Graphics, e.Header.Text, Font, textBounds, ForeColor,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
+            DrawItem += (s, e) => e.DrawDefault = true;
+            DrawSubItem += (s, e) => e.DrawDefault = true;
             SizeChanged += (s, e) => { if (!Disposing && !IsDisposed && Columns.Count >= 2 && ClientSize.Width > 80) { Columns[0].Width = Math.Max(100, ClientSize.Width * 45 / 100); Columns[1].Width = Math.Max(100, ClientSize.Width - Columns[0].Width - 24); } };
         }
         internal void Localize()

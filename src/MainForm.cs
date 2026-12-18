@@ -27,7 +27,9 @@ namespace Radeoner
         private readonly Dictionary<int, Font> fonts = new Dictionary<int, Font>();
         private TrayIcon tray;
         private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
-        private readonly ToolStripMenuItem trayShow = new ToolStripMenuItem(), trayRead = new ToolStripMenuItem(), trayPersonalize = new ToolStripMenuItem(), trayExit = new ToolStripMenuItem();
+        private readonly ToolStripMenuItem trayShow = new ToolStripMenuItem(), trayRead = new ToolStripMenuItem(), trayPersonalize = new ToolStripMenuItem(), trayExit = new ToolStripMenuItem(), trayDriverUpdate = new ToolStripMenuItem();
+        internal string RestartExecutable, RestartArguments;
+        internal bool SuggestStartupMigration, OpenDriverUpdater, DifferentAdministrator;
         private readonly NavigationComboBox gpu = new NavigationComboBox(), language = new NavigationComboBox(), theme = new NavigationComboBox(), textScale = new NavigationComboBox();
         private readonly Label gpuLabel = new Label(), languageLabel = new Label(), themeLabel = new Label(), textLabel = new Label(), preferencesNote = new Label();
         private readonly NavigationTabs tabs = new NavigationTabs();
@@ -96,9 +98,10 @@ namespace Radeoner
             status.Dock = DockStyle.Fill; layout.Controls.Add(status, 0, 4);
             BuildPersonalization(); BuildAmdBackground(); BuildUpdates(); BuildInformation();
             personalFields.ClientSizeChanged += (s, e) => FitSettings();
-            trayMenu.Items.AddRange(new ToolStripItem[] { trayShow, trayRead, trayPersonalize, new ToolStripSeparator(), trayExit });
+            trayMenu.Items.AddRange(new ToolStripItem[] { trayShow, trayRead, trayDriverUpdate, trayPersonalize, new ToolStripSeparator(), trayExit });
             trayShow.Click += (s, e) => ShowFromTray(); trayRead.Click += async (s, e) => await RefreshSensors(true);
             trayPersonalize.Click += (s, e) => { ShowFromTray(); SelectPage(4); language.Focus(); }; trayExit.Click += async (s, e) => await RequestExit();
+            trayDriverUpdate.Click += async (s, e) => await ShowDriverUpdater();
             refresh.Click += async (s, e) => await RefreshAll(true); apply.Click += async (s, e) => await ApplyChanges();
             undo.Click += async (s, e) => await UndoChanges(); factory.Click += async (s, e) => await ResetFactory();
             save.Click += (s, e) => SaveReport(); export.Click += (s, e) => ExportProfile(); import.Click += async (s, e) => await ImportProfile();
@@ -111,11 +114,25 @@ namespace Radeoner
                 ApplyAppearance();
                 UpdateTabActions();
                 if (started) return; started = true;
+                if (DifferentAdministrator)
+                {
+                    SetStartupCheck(false);
+                    autoStart.Enabled = false;
+                    preferencesNote.Text = L.T("startup.adminRequired");
+                }
                 tray = new TrayIcon(trayMenu); tray.ShowRequested += ShowFromTray; tray.EnsureVisible();
+                tray.DriverUpdateRequested += async () => await ShowDriverUpdater();
                 if (startInTray) HideToTray(); Opacity = 1;
                 await Initialize(); if (disposed) return; timer.Enabled = monitoring.Checked;
                 if (UpdateCompletionPlan != null && initializedSuccessfully) { await CompleteUpdate(); if (disposed) return; }
                 if (UpdateWasRolledBack) Announce(L.T("update.rolledBack"));
+                if (Elevation.IsAdministrator && !SuppressAutomaticUpdateChecks)
+                {
+                    await OfferStartupMigration();
+                    if (disposed) return;
+                    RunDownloadCleanup();
+                }
+                if (OpenDriverUpdater) await ShowDriverUpdater();
                 StartUpdateChecks();
             };
             FormClosing += HandleClosing; SystemEvents.UserPreferenceChanged += SystemPreferencesChanged;
@@ -142,11 +159,10 @@ namespace Radeoner
             }
             try { autoStart.Checked = startup.Enabled; } catch { autoStart.Enabled = false; }
             preferenceFields.Controls.Add(autoStart); preferencesNote.AutoSize = true; preferencesNote.MaximumSize = new Size(700, 0); preferencesNote.Margin = new Padding(3, 12, 3, 3); preferenceFields.Controls.Add(preferencesNote);
-            autoStart.CheckedChanged += (s, e) =>
+            autoStart.CheckedChanged += async (s, e) =>
             {
                 if (changingPreferences) return;
-                try { startup.SetEnabled(autoStart.Checked); Announce(L.T(autoStart.Checked ? "startup.enabled" : "startup.disabled")); }
-                catch (Exception ex) { changingPreferences = true; autoStart.Checked = !autoStart.Checked; changingPreferences = false; Failed(ex); }
+                await ChangeStartup(autoStart.Checked);
             };
             language.SelectedIndexChanged += async (s, e) => { if (!changingPreferences) await ChangeLanguage(); };
             theme.SelectedIndexChanged += (s, e) =>
@@ -159,6 +175,53 @@ namespace Radeoner
                 if (changingPreferences) return; var next = settings.Copy(); next.TextScale = 100 + 25 * textScale.SelectedIndex;
                 if (Persist(next)) ApplyAppearance(); else RestorePreferenceChoices();
             };
+        }
+        private async void RunDownloadCleanup() { await Task.Run((Action)AmdDriverPackage.CleanInterruptedDownloads); }
+        private async Task ChangeStartup(bool enable)
+        {
+            try
+            {
+                if (enable && !ScheduledStartup.IsInstalledExecutable(Application.ExecutablePath) && dirty
+                    && !SystemDialogs.Confirm(this, L.T("startup.discardDraft"), "Radeoner"))
+                { SetStartupCheck(false); return; }
+                startup.SetEnabled(enable);
+                SetStartupCheck(enable);
+                if (!settings.StartupMigrated)
+                {
+                    var next = settings.Copy(); next.StartupMigrated = true; Persist(next);
+                }
+                Announce(L.T(enable ? "startup.enabled" : "startup.disabled"));
+                string destination = enable ? ScheduledStartup.InstalledCopyFor(Application.ExecutablePath) : null;
+                if (destination != null) await RestartApplication(destination, "");
+            }
+            catch (Exception ex)
+            {
+                try { SetStartupCheck(startup.Enabled); } catch { SetStartupCheck(false); }
+                Failed(ex);
+            }
+        }
+        private void SetStartupCheck(bool value)
+        {
+            changingPreferences = true; autoStart.Checked = value; changingPreferences = false;
+        }
+        private async Task OfferStartupMigration()
+        {
+            try
+            {
+                if (!DifferentAdministrator && (startup.NeedsMigration || SuggestStartupMigration && !settings.StartupMigrated && !startup.Enabled))
+                {
+                    ShowFromTray();
+                    await ChangeStartup(SystemDialogs.Confirm(this, L.T("startup.migrate"), "Radeoner"));
+                }
+            }
+            catch (Exception ex) { Failed(ex); }
+        }
+        private async Task RestartApplication(string executable, string arguments)
+        {
+            SetBusy(true);
+            await FinishSensorRead();
+            RestartExecutable = executable; RestartArguments = arguments;
+            exitRequested = true; busy = false; Close();
         }
         private FlowLayoutPanel SettingsGroup(GroupBox group)
         {
@@ -209,9 +272,11 @@ namespace Radeoner
             textLabel.Text = L.T("prefs.text"); textScale.AccessibleName = L.T("prefs.textName");
             changingPreferences = true; int themeIndex = theme.SelectedIndex;
             theme.Items[0] = L.T("prefs.system"); theme.Items[1] = L.T("prefs.light"); theme.Items[2] = L.T("prefs.dark"); theme.SelectedIndex = themeIndex; changingPreferences = false;
-            autoStart.Text = L.T("prefs.autostart"); autoStart.AccessibleName = L.T("prefs.autostartName"); preferencesNote.Text = L.T("prefs.note");
+            autoStart.Text = L.T("prefs.autostart"); autoStart.AccessibleName = L.T("prefs.autostartName");
+            preferencesNote.Text = L.T(DifferentAdministrator ? "startup.adminRequired" : "prefs.note");
             appearanceGroup.Text = appearanceGroup.AccessibleName = L.T("settings.appearance");
             trayShow.Text = L.T("tray.show"); trayRead.Text = L.T("tray.refresh"); trayPersonalize.Text = L.T("settings.tab"); trayExit.Text = L.T("ui.exit");
+            trayDriverUpdate.Text = L.T("amd.check");
             foreach (ToolStripItem item in trayMenu.Items) item.AccessibleName = item.Text.Replace("&", ""); gpu.Refresh(); UpdateTray(false);
             LocalizeAmdBackground(); LocalizeUpdates(); LocalizeInformation();
         }
@@ -226,11 +291,8 @@ namespace Radeoner
             { applicationFont = new Font(SystemFonts.MessageBoxFont.FontFamily, SystemFonts.MessageBoxFont.Size * settings.TextScale / 100f); fonts.Add(settings.TextScale, applicationFont); }
             Font = applicationFont; trayMenu.Font = applicationFont; status.MinimumSize = new Size(0, Font.Height + 12); status.Height = Font.Height + 12; tabs.ItemSize = new Size(0, Font.Height + 14);
             gpu.Parent.MinimumSize = new Size(0, gpu.Height + gpu.Margin.Vertical);
-            Appearance.Apply(this, settings.Theme); trayMenu.RenderMode = ToolStripRenderMode.System;
+            Appearance.Apply(this, settings.Theme); Appearance.ApplyMenu(trayMenu, settings.Theme);
             Accessibility.FitNativeCombos(this);
-            trayMenu.BackColor = Appearance.Dark(settings.Theme) ? Color.FromArgb(43, 43, 46) : SystemColors.Menu;
-            trayMenu.ForeColor = Appearance.Dark(settings.Theme) ? Color.White : SystemColors.MenuText;
-            foreach (ToolStripItem item in trayMenu.Items) { item.BackColor = trayMenu.BackColor; item.ForeColor = trayMenu.ForeColor; }
             FitSettings();
             FitEditorFields(tuningFields); FitEditorFields(fanFields);
             FitMainLayout();
@@ -392,7 +454,7 @@ namespace Radeoner
             if (!value) QueueUpdateOffer();
         }
         private async Task FinishSensorRead() { if (sensorTask != null) try { await sensorTask; } catch { } }
-        private void Failed(Exception ex) { if (disposed) return; if (TestFailure != null) { TestFailure(ex); return; } ShowFromTray(); Announce(ex.Message); MessageBox.Show(this, ex.Message, L.T("ui.messageTitle"), MessageBoxButtons.OK, MessageBoxIcon.Information); }
+        private void Failed(Exception ex) { if (disposed) return; if (TestFailure != null) { TestFailure(ex); return; } ShowFromTray(); Announce(ex.Message); SystemDialogs.Info(this, ex.Message, L.T("ui.messageTitle")); }
         private async Task Initialize(string preferredAdapter = null)
         {
             SetBusy(true);
@@ -415,7 +477,7 @@ namespace Radeoner
             }
             catch (Exception ex) { Failed(ex); } finally { SetBusy(false); }
         }
-        private bool Discard(string key) { return !dirty || MessageBox.Show(this, L.T(key), "Radeoner", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes; }
+        private bool Discard(string key) { return !dirty || SystemDialogs.Confirm(this, L.T(key), "Radeoner"); }
         private async Task SelectGpu()
         {
             if (gpu.SelectedItem == null) return;
@@ -560,7 +622,7 @@ namespace Radeoner
             try
             {
                 var changes = Collect(); if (changes.Empty) { dirty = false; UpdateActions(); Announce(L.T("ui.noChanges")); return; }
-                if (MessageBox.Show(this, Validation.Describe(snapshot, changes) + "\r\n" + L.T("ui.confirmApply"), L.T("ui.applyTitle"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                if (!SystemDialogs.Confirm(this, Validation.Describe(snapshot, changes) + "\r\n" + L.T("ui.confirmApply"), L.T("ui.applyTitle"))) return;
                 SetBusy(true); Announce(L.T("ui.applying")); await FinishSensorRead(); lastApply = await Task.Run(() => TuningTransaction.Apply(backend, snapshot, changes));
                 if (disposed) return; snapshot = lastApply.After; Render(); Announce(L.T("ui.applied"));
             }
@@ -569,7 +631,7 @@ namespace Radeoner
         private async Task UndoChanges()
         {
             if (busy || lastApply == null) return; if (dirty) { Failed(new InvalidOperationException(L.T("ui.undoDirty"))); return; } var previous = lastApply;
-            if (MessageBox.Show(this, Validation.Describe(snapshot, previous.Undo) + "\r\n" + L.T("ui.confirmUndo"), "Radeoner", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (!SystemDialogs.Confirm(this, Validation.Describe(snapshot, previous.Undo) + "\r\n" + L.T("ui.confirmUndo"), "Radeoner")) return;
             SetBusy(true); Announce(L.T("ui.undoing"));
             try { await FinishSensorRead(); var result = await Task.Run(() => TuningTransaction.Apply(backend, previous.After, previous.Undo)); snapshot = result.After; lastApply = null; Render(); Announce(L.T("ui.undone")); }
             catch (Exception ex) { lastApply = null; Failed(ex); } finally { SetBusy(false); }
@@ -577,7 +639,7 @@ namespace Radeoner
         private async Task ResetFactory()
         {
             if (busy || snapshot == null || !snapshot.CanReset) return;
-            if (MessageBox.Show(this, L.T("ui.confirmFactory", snapshot.Gpu), L.T("ui.factoryTitle"), MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (!SystemDialogs.Confirm(this, L.T("ui.confirmFactory", snapshot.Gpu), L.T("ui.factoryTitle"))) return;
             SetBusy(true); Announce(L.T("ui.resetting"));
             try { await FinishSensorRead(); int index = snapshot.Gpu.Index; snapshot = await Task.Run(() => { backend.Reset(index); return backend.Read(index); }); lastApply = null; Render(); Announce(L.T(snapshot.AtFactory == true ? "ui.factoryConfirmed" : "ui.factoryUnconfirmed")); }
             catch (Exception ex) { Failed(ex); } finally { SetBusy(false); }

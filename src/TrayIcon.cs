@@ -54,6 +54,8 @@ namespace Radeoner
         [return: MarshalAs(UnmanagedType.Bool)] private static extern bool Notify(uint message, ref IconData data);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string name);
         [DllImport("user32.dll")] private static extern bool SendNotifyMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string className, string title);
+        [DllImport("user32.dll")] private static extern bool ChangeWindowMessageFilterEx(IntPtr window, uint message, uint action, IntPtr change);
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
         [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
         private const uint CallbackMessage = 0x8001;
@@ -64,11 +66,15 @@ namespace Radeoner
         private bool added, disposed;
         private string text = "Radeoner v" + L.Version;
         internal event Action ShowRequested;
+        internal event Action DriverUpdateRequested;
         internal bool Visible { get { return added; } }
         internal TrayIcon(ContextMenuStrip contextMenu)
         {
             menu = contextMenu; icon = CreateIcon();
             CreateHandle(new CreateParams { Caption = "Radeoner.Tray", Style = 0 });
+            ChangeWindowMessageFilterEx(Handle, ShowMessage, 1, IntPtr.Zero);
+            ChangeWindowMessageFilterEx(Handle, CallbackMessage, 1, IntPtr.Zero);
+            ChangeWindowMessageFilterEx(Handle, taskbarCreated, 1, IntPtr.Zero);
         }
         private static Icon CreateIcon()
         {
@@ -107,11 +113,19 @@ namespace Radeoner
             var data = Data(16); data.InfoTitle = title.Length > 63 ? title.Substring(0, 63) : title;
             data.Info = body.Length > 255 ? body.Substring(0, 255) : body; data.InfoFlags = 1; Notify(1, ref data);
         }
-        internal static void SignalShow() { SendNotifyMessage(new IntPtr(0xffff), ShowMessage, IntPtr.Zero, IntPtr.Zero); }
+        internal static bool SignalShow(bool driverUpdate = false)
+        {
+            IntPtr target = FindWindow(null, "Radeoner.Tray");
+            return target != IntPtr.Zero && SendNotifyMessage(target, ShowMessage, driverUpdate ? new IntPtr(1) : IntPtr.Zero, IntPtr.Zero);
+        }
         protected override void WndProc(ref Message m)
         {
             if ((uint)m.Msg == taskbarCreated) { added = false; EnsureVisible(); }
-            else if ((uint)m.Msg == ShowMessage) { if (ShowRequested != null) ShowRequested(); }
+            else if ((uint)m.Msg == ShowMessage)
+            {
+                if (m.WParam == new IntPtr(1) && DriverUpdateRequested != null) DriverUpdateRequested();
+                else if (ShowRequested != null) ShowRequested();
+            }
             else if ((uint)m.Msg == CallbackMessage)
             {
                 int action = m.LParam.ToInt32();

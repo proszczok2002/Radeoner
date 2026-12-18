@@ -5,7 +5,6 @@ using System.Linq;
 using System.Management;
 using System.Net;
 using System.Net.Http;
-using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -30,6 +29,7 @@ namespace Radeoner
         private static readonly Regex Links = new Regex(@"\bhref\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase);
         private readonly string folder;
         private readonly bool elevated;
+        private readonly FileStream lease;
         internal string FilePath { get { return Path.Combine(folder, "amd-driver.exe"); } }
         internal string Hash { get; private set; }
         internal AmdDisplayInf Driver { get; private set; }
@@ -37,22 +37,44 @@ namespace Radeoner
         internal AmdDriverPackage(bool elevated = false)
         {
             this.elevated = elevated;
-            string root = elevated ? Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData) : Path.GetTempPath();
+            string root = elevated ? DriverDirectory() : Path.GetTempPath();
             folder = Path.Combine(root, "Radeoner.AMD." + Guid.NewGuid().ToString("N"));
             if (Directory.Exists(folder)) throw new IOException();
-            if (elevated)
+            Directory.CreateDirectory(folder);
+            UpdateInstall.NoReparse(folder);
+            lease = new FileStream(Path.Combine(folder, ".active"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        }
+
+        private static string DriverDirectory()
+        {
+            string directory = Path.Combine(Elevation.UserDirectory(true), "DriverDownloads");
+            Directory.CreateDirectory(directory);
+            UpdateInstall.NoReparse(directory);
+            return directory;
+        }
+
+        internal static void CleanInterruptedDownloads()
+        {
+            if (!Elevation.IsAdministrator) return;
+            try
             {
-                var security = new DirectorySecurity();
-                security.SetAccessRuleProtection(true, false);
-                var inheritance = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
-                var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-                security.SetOwner(administrators);
-                security.AddAccessRule(new FileSystemAccessRule(administrators, FileSystemRights.FullControl, inheritance, PropagationFlags.None, AccessControlType.Allow));
-                security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), FileSystemRights.FullControl, inheritance, PropagationFlags.None, AccessControlType.Allow));
-                Directory.CreateDirectory(folder, security);
+                string root = Elevation.UserDirectory(false);
+                if (root == null || !Directory.Exists(Path.Combine(root, "DriverDownloads"))) return;
+                foreach (string path in Directory.EnumerateDirectories(DriverDirectory(), "Radeoner.AMD.*"))
+                {
+                    if (!Regex.IsMatch(Path.GetFileName(path), @"\ARadeoner\.AMD\.[0-9a-f]{32}\z")) continue;
+                    if (Directory.GetCreationTimeUtc(path) > DateTime.UtcNow.AddMinutes(-5)) continue;
+                    try
+                    {
+                        UpdateInstall.CheckTree(path);
+                        using (File.Open(Path.Combine(path, ".active"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)) { }
+                        Directory.Delete(path, true);
+                    }
+                    catch (IOException ex) { Diagnostics.Log("AMD download cleanup", ex); }
+                    catch (InvalidOperationException ex) { Diagnostics.Log("AMD download cleanup", ex); }
+                }
             }
-            else Directory.CreateDirectory(folder);
-            if ((File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) throw new IOException();
+            catch (Exception ex) { Diagnostics.Log("AMD download cleanup", ex); }
         }
 
         internal static string SuggestedPage(GpuInfo gpu)
@@ -308,6 +330,7 @@ namespace Radeoner
 
         internal static int RequestInstall(string instanceId, AmdDriverPackage package)
         {
+            if (package.elevated && Elevation.IsAdministrator) return package.Driver.Install(instanceId);
             string arguments = "--install-amd-driver \"" + instanceId + "\" \"" + package.FilePath + "\" "
                 + package.Hash + " " + package.Driver.Hash + " " + package.Driver.Version;
             using (var process = Process.Start(new ProcessStartInfo(typeof(AmdDriverPackage).Assembly.Location, arguments)
@@ -348,9 +371,11 @@ namespace Radeoner
 
         public void Dispose()
         {
-            try { Directory.Delete(folder, true); }
-            catch (IOException ex) { if (!elevated) Diagnostics.Log("AMD temporary files", ex); }
-            catch (UnauthorizedAccessException ex) { if (!elevated) Diagnostics.Log("AMD temporary files", ex); }
+            lease.Dispose();
+            try { UpdateInstall.CheckTree(folder); Directory.Delete(folder, true); }
+            catch (IOException ex) { Diagnostics.Log("AMD temporary files", ex); }
+            catch (UnauthorizedAccessException ex) { Diagnostics.Log("AMD temporary files", ex); }
+            catch (InvalidOperationException ex) { Diagnostics.Log("AMD temporary files", ex); }
         }
     }
 }

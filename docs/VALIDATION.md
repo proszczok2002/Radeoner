@@ -1,5 +1,33 @@
 # Stan weryfikacji / Validation status
 
+## 1.11
+
+- 75 testów Windows przeszło, w tym kontrola fokusu, widoczności i kontrastu
+  przy skali tekstu 100% i 200%, sześciu językach i trzech ustawieniach
+  motywu oraz kontrola wysokiego kontrastu Windows. Testy układu korzystają
+  z nazw i ról MSAA. Lokalny test okna, zasobnika i przełączania zakładek
+  rzeczywistymi klawiszami przeszedł na fizycznej RX 9060.
+- Przepływ sterownika sprawdzono dla aktualnej i nowszej wersji w oknie.
+  Na fizycznej RX 9060 zweryfikowano podpis pobranego pakietu AMD 26.12.1
+  oraz zgodność INF z urządzeniem. Wersja INF 32.0.32031.5009 była już
+  zainstalowana. Test zakończył się bez instalacji i sprzątnął pliki pakietu.
+- Lokalna aktualizacja z publicznej paczki 1.10 na paczkę 1.11 potwierdziła
+  uruchomienie WinForms, zgodność sumy nowego EXE, zachowanie preferencji
+  i profilu oraz usunięcie starych plików i pomocnika aktualizacji.
+- Harmonogram zadań zaakceptował definicję autostartu w trybie walidacji.
+  Do potwierdzenia pozostają rejestracja zadania, UAC, migracja zgody po
+  aktualizacji i uruchomienie po ponownym logowaniu.
+- NVDA był uruchomiony podczas próby klawiatury. Przechwycenie mowy wymaga
+  otwartego Podglądu mowy.
+
+Windows validation passed 75 automated tests, live WinForms, keyboard and tray checks,
+and package replacement from the public 1.10 archive to the local 1.11
+archive. The downloaded AMD package matched the driver already installed on
+the RX 9060. Task Scheduler validated the task definition. Logon execution,
+UAC consent and NVDA speech still require an interactive session.
+
+## Wcześniejsze wersje / Earlier versions
+
 1.06: PASS — 900 punktów głównego UI NVDA, 180 natywnych dialogów i 72 traya,
 sześć języków. 62 testy Windows CI, 180 kombinacji layoutu, 48 możliwości GPU.
 [Audyt 1.06](AUDIT_1.06.md) · [update 1.05 → 1.06](UPDATE_TEST_1.06.md).

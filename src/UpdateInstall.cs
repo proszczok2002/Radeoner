@@ -164,7 +164,7 @@ namespace Radeoner
             // Verify every entry before a recursive delete; reparse points are never followed.
             CheckTree(path); Directory.Delete(path, true);
         }
-        private static void CheckTree(string directory)
+        internal static void CheckTree(string directory)
         {
             NoReparse(directory);
             foreach (var path in Directory.GetFileSystemEntries(directory))

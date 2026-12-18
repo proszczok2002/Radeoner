@@ -242,8 +242,9 @@ internal static partial class Tests
                         {
                             var details = Descendants(dialog).OfType<TextBox>().Single(t => t.Multiline);
                             var page = Descendants(dialog).OfType<TextBox>().Single(t => !t.Multiline);
+                            Field<Button>(dialog, "choosePage").PerformClick();
                             await speech.Focus(dialog, page, language + "/AMD product page");
-                            foreach (var button in Descendants(dialog).OfType<Button>().Where(b => b.Enabled))
+                            foreach (var button in Descendants(dialog).OfType<Button>().Where(b => b.Visible && b.Enabled))
                                 await speech.Focus(dialog, button, language + "/" + button.AccessibleName);
                             await speech.Focus(dialog, details, language + "/driver information");
                         }

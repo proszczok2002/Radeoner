@@ -9,7 +9,7 @@ namespace Radeoner
 {
     internal sealed class RgbDialog : Form
     {
-        private readonly ComboBox devices = new ComboBox(), modes = new ComboBox(), preset = new ComboBox();
+        private readonly ComboBox devices = new NavigationComboBox(), modes = new NavigationComboBox(), preset = new NavigationComboBox();
         private readonly NumericUpDown port = Number("rgb.port", 1, 65535, 6742), red = Number("rgb.red", 0, 255, 255), green = Number("rgb.green", 0, 255, 255), blue = Number("rgb.blue", 0, 255, 255), brightness = Number("rgb.brightness", 0, 100, 100);
         private readonly Button connect = Button("rgb.connect"), apply = Button("rgb.apply"), off = Button("rgb.off"), close = Button("dialog.closeName");
         private readonly Button connectNative = Button("rgb.connectNative");
