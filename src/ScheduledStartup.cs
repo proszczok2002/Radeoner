@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Runtime.InteropServices;
 
 namespace Radeoner
 {
@@ -19,12 +18,15 @@ namespace Radeoner
             scheduler.Connect();
             return scheduler.GetFolder(@"\");
         }
+        // COM interop maps HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) to FileNotFoundException.
+        internal static bool IsMissingTask(Exception error) { return error.HResult == FileNotFound; }
         internal static bool Enabled
         {
             get
             {
-                try { return (bool)TaskFolder().GetTask(TaskName).Enabled; }
-                catch (COMException ex) { if (ex.ErrorCode == FileNotFound) return false; throw; }
+                dynamic folder = TaskFolder();
+                try { return (bool)folder.GetTask(TaskName).Enabled; }
+                catch (Exception ex) { if (IsMissingTask(ex)) return false; throw; }
             }
         }
         internal static bool IsInstalledExecutable(string path)
@@ -45,8 +47,9 @@ namespace Radeoner
             if (!Elevation.IsAdministrator) throw new UnauthorizedAccessException(L.T("startup.adminRequired"));
             if (!enabled)
             {
-                try { TaskFolder().DeleteTask(TaskName, 0); }
-                catch (COMException ex) { if (ex.ErrorCode != FileNotFound) throw; }
+                dynamic folder = TaskFolder();
+                try { folder.DeleteTask(TaskName, 0); }
+                catch (Exception ex) { if (!IsMissingTask(ex)) throw; }
                 return;
             }
             string target = InstallCopy(source);

@@ -136,6 +136,16 @@ internal static partial class Tests
             }
             finally { Registry.CurrentUser.DeleteSubKey(key, false); }
         });
+        Test("Task Scheduler absence is recognized for both marshalled and raw HRESULTs", () =>
+        {
+            const int missing = unchecked((int)0x80070002);
+            var marshalled = System.Runtime.InteropServices.Marshal.GetExceptionForHR(missing, new IntPtr(-1));
+            Check(marshalled is FileNotFoundException && ScheduledStartup.IsMissingTask(marshalled),
+                "The Windows Task Scheduler error was not recognized after COM marshalling");
+            Check(ScheduledStartup.IsMissingTask(new System.Runtime.InteropServices.COMException("Missing task", missing)),
+                "The raw missing-task HRESULT was not recognized");
+            Check(!ScheduledStartup.IsMissingTask(new UnauthorizedAccessException()), "An autostart permissions failure was treated as absence");
+        });
         Test("LNG files cover all keys in both languages and fallback works without external files", () =>
         {
             var assembly = typeof(L).Assembly; Dictionary<string, string> pl, en;
