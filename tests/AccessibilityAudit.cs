@@ -51,7 +51,7 @@ internal static partial class Tests
             }
             finally { Appearance.TestSystemDark = null; }
         });
-        Test("Update prompt focuses the full read-only notes and Later never downloads", () =>
+        Test("Update prompt focuses the full read-only notes and No never downloads", () =>
         {
             using (var form = TestForm("update-prompt"))
             {

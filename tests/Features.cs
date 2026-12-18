@@ -47,6 +47,40 @@ internal static partial class Tests
             Check(staged.Values["power"] == -5 && staged.Values["gfx.voltage"] == 950, "Unapplied values missing");
             Check(driver.Values["power"] == 0 && driver.Values["gfx.voltage"] == 1000 && driver.Writes == 0, "Export changed hardware");
         }));
+        Test("Tray profiles require confirmation, apply with readback, and leave the main window hidden", () => WithDriver((driver, backend) =>
+        {
+            string path = TestFile("Quiet & cool.json");
+            string settingsFile = TestFile("tray-profiles.settings.json");
+            var before = backend.Read(0);
+            Profiles.Save(path, Profiles.Capture(before, Change("power", -5)));
+            using (var form = TestForm("tray-profiles"))
+            {
+                SetField(form, "backend", backend); SetAuditSnapshot(form, before);
+                Call(form, "SaveMenuProfiles", (object)new[] { path });
+                Check(AppSettings.Load(settingsFile).TrayProfiles.SequenceEqual(new[] { path }), "Tray profile list did not persist");
+                var menu = Field<ToolStripMenuItem>(form, "trayProfiles");
+                Call(form, "BuildProfileMenu", menu);
+                Check(menu.DropDownItems[0].AccessibleName == "Quiet & cool", "The profile name lost its literal ampersand");
+                Check(Field<ToolStripMenuItem>(form, "trayAppUpdate").Owner == Field<ToolStripMenuItem>(form, "trayDriverUpdate").Owner,
+                    "App and driver updates are not available in the same tray menu");
+                try
+                {
+                    int offers = 0;
+                    SystemDialogs.TestShow = (title, body, question) =>
+                    {
+                        Check(question && body.Contains("Quiet & cool") && body.Contains("-5"), "The confirmation does not describe the profile and changes");
+                        return ++offers == 1 ? 7 : 6;
+                    };
+                    Pump((Task)Call(form, "ApplyMenuProfile", path, "Quiet & cool"));
+                    Check(driver.Writes == 0 && !form.Visible, "Declining the profile changed the GPU or opened the main window");
+                    Pump((Task)Call(form, "ApplyMenuProfile", path, "Quiet & cool"));
+                    Check(driver.Writes == 1 && driver.Values["power"] == -5 && !form.Visible, "Confirmed profile did not apply in the background");
+                    Call(form, "BuildProfileMenu", menu);
+                    Check(((ToolStripMenuItem)menu.DropDownItems[0]).Checked, "The applied profile is not marked in the tray");
+                }
+                finally { SystemDialogs.TestShow = null; SetField(form, "backend", null); }
+            }
+        }));
         Test("Profile identity rejects other devices and includes subsystem but ignores instance location", () =>
         {
             var a = new GpuInfo { Id = @"PCI\VEN_1002&DEV_150E&SUBSYS_3A191043&REV_E3\old-instance" };

@@ -110,7 +110,7 @@ namespace Radeoner
         }
         private static Button Button(string key) { return new ThemedButton { Text = L.T(key == "rgb.connect" ? "rgb.connectShort" : key == "rgb.download" ? "rgb.downloadShort" : key), AccessibleName = L.T(key), AutoSize = true, Padding = new Padding(8, 4, 8, 4) }; }
         private static NumericUpDown Number(string key, int min, int max, int value)
-        { var control = new NumericUpDown { Minimum = min, Maximum = max, Value = value, Width = 115, AccessibleName = L.T(key), AccessibleDescription = L.T("ui.range", new IntRange(min, max, 1)) }; Accessibility.Number(control); return control; }
+        { var control = new ThemedNumber { Minimum = min, Maximum = max, Value = value, Width = 115, AccessibleName = L.T(key), AccessibleDescription = L.T("ui.range", new IntRange(min, max, 1)) }; Accessibility.Number(control); return control; }
         private static void Row(TableLayoutPanel panel, int row, string key, Control control)
         { panel.Controls.Add(new Label { Text = L.T(key), AutoSize = true, Margin = new Padding(3, 7, 12, 6) }, 0, row); panel.Controls.Add(control, 1, row); }
         private void FocusStatus()

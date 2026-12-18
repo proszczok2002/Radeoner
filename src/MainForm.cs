@@ -27,7 +27,7 @@ namespace Radeoner
         private readonly Dictionary<int, Font> fonts = new Dictionary<int, Font>();
         private TrayIcon tray;
         private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
-        private readonly ToolStripMenuItem trayShow = new ToolStripMenuItem(), trayRead = new ToolStripMenuItem(), trayPersonalize = new ToolStripMenuItem(), trayExit = new ToolStripMenuItem(), trayDriverUpdate = new ToolStripMenuItem();
+        private readonly ToolStripMenuItem trayShow = new ToolStripMenuItem(), trayRead = new ToolStripMenuItem(), trayPersonalize = new ToolStripMenuItem(), trayExit = new ToolStripMenuItem(), trayDriverUpdate = new ToolStripMenuItem(), trayAppUpdate = new ToolStripMenuItem();
         internal string RestartExecutable, RestartArguments;
         internal bool SuggestStartupMigration, OpenDriverUpdater, DifferentAdministrator;
         private readonly NavigationComboBox gpu = new NavigationComboBox(), language = new NavigationComboBox(), theme = new NavigationComboBox(), textScale = new NavigationComboBox();
@@ -36,7 +36,7 @@ namespace Radeoner
         private readonly List<TabPage> allPages = new List<TabPage>();
         private int CurrentPage { get { return tabs.SelectedTab == null ? 0 : (int)tabs.SelectedTab.Tag; } }
         private void SelectPage(int logical) { tabs.SelectedTab = tabs.TabPages.Contains(allPages[logical]) ? allPages[logical] : allPages[0]; }
-        private readonly Panel mainViewport = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12), AutoScroll = true, AutoScrollMargin = new Size(0, 12) };
+        private readonly Panel mainViewport = new Panel { Dock = DockStyle.Fill, Padding = new Padding(9, 6, 9, 8), AutoScroll = true, AutoScrollMargin = new Size(0, 8) };
         private readonly TableLayoutPanel mainLayout;
         private readonly SensorView overview = new SensorView();
         private readonly TextBox report = ReadOnlyText(), status = new TextBox { ReadOnly = true };
@@ -63,21 +63,21 @@ namespace Radeoner
         {
             settingsPath = preferencesPath; settings = AppSettings.Load(settingsPath); startup = startupRegistration;
             L.Load(settings.Language); startInTray = trayOnStartup;
-            AutoScaleMode = AutoScaleMode.Dpi; MinimumSize = new Size(720, 520); Size = new Size(1040, 780);
+            AutoScaleMode = AutoScaleMode.Dpi; MinimumSize = new Size(675, 500); ClientSize = new Size(785, 675);
             StartPosition = FormStartPosition.CenterScreen; KeyPreview = true;
             if (startInTray) { Opacity = 0; ShowInTaskbar = false; }
-            var layout = mainLayout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 5, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+            var layout = mainLayout = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 1, RowCount = 6, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 300)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             Controls.Add(mainViewport); mainViewport.Controls.Add(layout);
             mainViewport.ClientSizeChanged += (s, e) => FitMainLayout(); layout.Layout += (s, e) => FitMainLayout();
             var top = new TableLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, ColumnCount = 2 };
             top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             gpuLabel.AutoSize = true; gpuLabel.Anchor = AnchorStyles.Left; top.Controls.Add(gpuLabel, 0, 0);
-            gpu.DropDownStyle = ComboBoxStyle.DropDownList; gpu.Dock = DockStyle.Fill; top.Controls.Add(gpu, 1, 0); layout.Controls.Add(top, 0, 0);
+            gpu.DropDownStyle = ComboBoxStyle.DropDownList; gpu.Dock = DockStyle.Fill; top.Controls.Add(gpu, 1, 0); layout.Controls.Add(top, 0, 1);
             var tools = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true };
-            tools.Controls.AddRange(new Control[] { refresh, export, import, save, monitoring }); layout.Controls.Add(tools, 0, 1);
+            tools.Controls.AddRange(new Control[] { refresh, export, import, save, monitoring }); layout.Controls.Add(tools, 0, 2);
             tabs.Dock = DockStyle.Fill; tabs.MinimumSize = new Size(0, 240); tabs.Multiline = false; tabs.DrawItem += (s, e) => Appearance.DrawTab(tabs, e);
             tabs.Navigate = NavigateTab; tabs.SelectedIndexChanged += (s, e) => UpdateTabActions();
             foreach (var choice in new[] { gpu, language, theme, textScale }) choice.Navigate = NavigateTab;
@@ -92,16 +92,18 @@ namespace Radeoner
                 using (var dialog = new RgbDialog(Font, settings.Theme, backend as INativeRgb, snapshot == null ? null : snapshot.Gpu))
                     dialog.ShowDialog(this);
             };
-            AddTab(overview); AddTab(tuningPage); AddTab(fanFields); AddTab(report); AddTab(personalFields); layout.Controls.Add(tabs, 0, 2);
+            AddTab(overview); AddTab(tuningPage); AddTab(fanFields); AddTab(report); AddTab(personalFields); layout.Controls.Add(tabs, 0, 3);
             var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true };
-            actions.Controls.AddRange(new Control[] { apply, undo, factory, help, exit }); layout.Controls.Add(actions, 0, 3);
+            actions.Controls.AddRange(new Control[] { apply, undo, factory, help, exit }); layout.Controls.Add(actions, 0, 5);
             status.Dock = DockStyle.Fill; layout.Controls.Add(status, 0, 4);
+            BuildMainMenu(); layout.Controls.Add(mainMenu, 0, 0); mainMenu.BringToFront();
             BuildPersonalization(); BuildAmdBackground(); BuildUpdates(); BuildInformation();
             personalFields.ClientSizeChanged += (s, e) => FitSettings();
-            trayMenu.Items.AddRange(new ToolStripItem[] { trayShow, trayRead, trayDriverUpdate, trayPersonalize, new ToolStripSeparator(), trayExit });
+            trayMenu.Items.AddRange(new ToolStripItem[] { trayShow, trayRead, trayProfiles, trayPersonalize, trayAppUpdate, trayDriverUpdate, new ToolStripSeparator(), trayExit });
             trayShow.Click += (s, e) => ShowFromTray(); trayRead.Click += async (s, e) => await RefreshSensors(true);
             trayPersonalize.Click += (s, e) => { ShowFromTray(); SelectPage(4); language.Focus(); }; trayExit.Click += async (s, e) => await RequestExit();
-            trayDriverUpdate.Click += async (s, e) => await ShowDriverUpdater();
+            trayDriverUpdate.Click += async (s, e) => await ShowDriverUpdater(true);
+            trayAppUpdate.Click += async (s, e) => await CheckUpdates(true, true);
             refresh.Click += async (s, e) => await RefreshAll(true); apply.Click += async (s, e) => await ApplyChanges();
             undo.Click += async (s, e) => await UndoChanges(); factory.Click += async (s, e) => await ResetFactory();
             save.Click += (s, e) => SaveReport(); export.Click += (s, e) => ExportProfile(); import.Click += async (s, e) => await ImportProfile();
@@ -277,6 +279,8 @@ namespace Radeoner
             appearanceGroup.Text = appearanceGroup.AccessibleName = L.T("settings.appearance");
             trayShow.Text = L.T("tray.show"); trayRead.Text = L.T("tray.refresh"); trayPersonalize.Text = L.T("settings.tab"); trayExit.Text = L.T("ui.exit");
             trayDriverUpdate.Text = L.T("amd.check");
+            trayAppUpdate.Text = L.T("tray.appUpdate");
+            LocalizeMainMenu();
             foreach (ToolStripItem item in trayMenu.Items) item.AccessibleName = item.Text.Replace("&", ""); gpu.Refresh(); UpdateTray(false);
             LocalizeAmdBackground(); LocalizeUpdates(); LocalizeInformation();
         }
@@ -290,6 +294,7 @@ namespace Radeoner
             if (!fonts.TryGetValue(settings.TextScale, out applicationFont))
             { applicationFont = new Font(SystemFonts.MessageBoxFont.FontFamily, SystemFonts.MessageBoxFont.Size * settings.TextScale / 100f); fonts.Add(settings.TextScale, applicationFont); }
             Font = applicationFont; trayMenu.Font = applicationFont; status.MinimumSize = new Size(0, Font.Height + 12); status.Height = Font.Height + 12; tabs.ItemSize = new Size(0, Font.Height + 14);
+            tabs.Padding = new Point(Math.Max(11, Font.Height / 2), 3);
             gpu.Parent.MinimumSize = new Size(0, gpu.Height + gpu.Margin.Vertical);
             Appearance.Apply(this, settings.Theme); Appearance.ApplyMenu(trayMenu, settings.Theme);
             Accessibility.FitNativeCombos(this);
@@ -315,24 +320,24 @@ namespace Radeoner
         }
         private void FitMainLayout()
         {
-            if (disposed || Disposing || fittingMain || mainLayout == null || mainLayout.Controls.Count < 5) return;
+            if (disposed || Disposing || fittingMain || mainLayout == null || mainLayout.Controls.Count < 6) return;
             fittingMain = true; mainLayout.SuspendLayout();
             try
             {
                 int width = Math.Max(440, mainViewport.ClientSize.Width - mainViewport.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 8);
                 mainLayout.MinimumSize = new Size(width, 0); mainLayout.MaximumSize = new Size(width, 0);
-                foreach (int row in new[] { 1, 3 })
+                foreach (int row in new[] { 2, 5 })
                 {
                     var tools = mainLayout.GetControlFromPosition(0, row);
                     foreach (Control child in tools.Controls) child.MaximumSize = new Size(Math.Max(180, width - tools.Margin.Horizontal - child.Margin.Horizontal), 0);
                 }
                 int otherHeight = 0;
-                foreach (int row in new[] { 0, 1, 3, 4 })
+                foreach (int row in new[] { 0, 1, 2, 4, 5 })
                 {
                     var control = mainLayout.GetControlFromPosition(0, row);
                     if (control != null && control.Visible) otherHeight += control.GetPreferredSize(new Size(width - control.Margin.Horizontal, 0)).Height + control.Margin.Vertical;
                 }
-                mainLayout.RowStyles[2].Height = Math.Max(300, mainViewport.ClientSize.Height - mainViewport.Padding.Vertical - otherHeight - 12);
+                mainLayout.RowStyles[3].Height = Math.Max(265, mainViewport.ClientSize.Height - mainViewport.Padding.Vertical - otherHeight - 8);
             }
             finally { mainLayout.ResumeLayout(true); fittingMain = false; }
         }
@@ -385,6 +390,7 @@ namespace Radeoner
             factory.Enabled = !busy && selected && snapshot.CanReset; save.Enabled = !busy && selected;
             export.Enabled = import.Enabled = !busy && selected && (snapshot.Settings.Count > 0 || snapshot.Fan.Count > 0 || snapshot.ZeroRpm.HasValue); trayRead.Enabled = !busy && selected; exit.Enabled = trayExit.Enabled = !busy;
             UpdateUpdateActions();
+            UpdateMenuActions();
             UpdateTabActions();
         }
         private void UpdateTabActions()
@@ -515,7 +521,7 @@ namespace Radeoner
         private static void ClearFields(FlowLayoutPanel panel) { while (panel.Controls.Count > 0) { var child = panel.Controls[0]; panel.Controls.RemoveAt(0); child.Dispose(); } }
         private NumericUpDown Number(string name, IntRange range, int value)
         {
-            var number = new NumericUpDown { AccessibleName = name, AccessibleDescription = L.T("ui.range", range), Minimum = range.Min, Maximum = range.Max, Increment = range.Step, Value = value, Width = 160, DecimalPlaces = 0, ThousandsSeparator = false };
+            var number = new ThemedNumber { AccessibleName = name, AccessibleDescription = L.T("ui.range", range), Minimum = range.Min, Maximum = range.Max, Increment = range.Step, Value = value, Width = 160, DecimalPlaces = 0, ThousandsSeparator = false };
             Accessibility.Number(number);
             number.TextChanged += (s, e) => { dirty = true; UpdateActions(); }; number.ValueChanged += (s, e) => { dirty = true; UpdateActions(); }; return number;
         }
@@ -623,10 +629,16 @@ namespace Radeoner
             {
                 var changes = Collect(); if (changes.Empty) { dirty = false; UpdateActions(); Announce(L.T("ui.noChanges")); return; }
                 if (!SystemDialogs.Confirm(this, Validation.Describe(snapshot, changes) + "\r\n" + L.T("ui.confirmApply"), L.T("ui.applyTitle"))) return;
-                SetBusy(true); Announce(L.T("ui.applying")); await FinishSensorRead(); lastApply = await Task.Run(() => TuningTransaction.Apply(backend, snapshot, changes));
-                if (disposed) return; snapshot = lastApply.After; Render(); Announce(L.T("ui.applied"));
+                SetBusy(true); await FinishSensorRead(); await ApplyReviewedChanges(snapshot, changes);
             }
             catch (Exception ex) { lastApply = null; Failed(ex); } finally { SetBusy(false); }
+        }
+        private async Task ApplyReviewedChanges(Snapshot reviewed, Changes changes)
+        {
+            Announce(L.T("ui.applying"));
+            lastApply = await Task.Run(() => TuningTransaction.Apply(backend, reviewed, changes));
+            if (disposed) return;
+            snapshot = lastApply.After; Render(); Announce(L.T("ui.applied"));
         }
         private async Task UndoChanges()
         {

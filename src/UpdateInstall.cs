@@ -33,6 +33,7 @@ namespace Radeoner
         [DataMember] public bool FilesInstalled;
         [DataMember] public List<string> OriginalPaths = new List<string>();
         [DataMember] public List<string> AttemptedPaths = new List<string>();
+        [DataMember(EmitDefaultValue = false)] public string ReleaseNotes;
     }
     [DataContract]
     internal sealed class UpdateReady
@@ -101,6 +102,11 @@ namespace Radeoner
             var plan = new UpdatePlan { Nonce = Guid.NewGuid().ToString("N"), TargetDirectory = target, OldVersion = current.FileVersion, NewVersion = release.Manifest.Version,
                 DisplayVersion = release.Manifest.DisplayVersion, OldExeSha256 = UpdateFeed.Hash(currentExe), Files = release.Manifest.Files,
                 ParentPid = parent.Id, ParentStartTicks = parent.StartTime.ToUniversalTime().Ticks, StartInTray = startInTray, SmokeExit = smokeExit, Language = L.Language };
+            if (!string.IsNullOrWhiteSpace(release.ReleaseNotes))
+            {
+                string notes = UpdateFeed.ReadableNotes(release.ReleaseNotes);
+                plan.ReleaseNotes = notes.Substring(0, Math.Min(6000, notes.Length));
+            }
             plan.StagingDirectory = Path.Combine(target, ".radeoner-update-" + plan.Nonce);
             Directory.CreateDirectory(plan.StagingDirectory); File.SetAttributes(plan.StagingDirectory, File.GetAttributes(plan.StagingDirectory) | FileAttributes.Hidden);
             string planPath = Path.Combine(plan.StagingDirectory, PlanName);

@@ -52,6 +52,9 @@ namespace Radeoner
         {
             if (TestShow != null) return TestShow(instruction, content, question);
             var form = owner as Form ?? Form.ActiveForm;
+            if (form == null)
+                foreach (Form open in Application.OpenForms)
+                    if (open is MainForm) { form = open; break; }
             string theme = Appearance.ThemeFor(form);
             if (TestCreated == null && Appearance.Dark(theme))
             {
@@ -59,6 +62,7 @@ namespace Radeoner
                 using (var dialog = new DetailsDialog(title, body, form == null ? System.Drawing.SystemFonts.MessageBoxFont : form.Font,
                     theme, question: question, extraActions: actions))
                 {
+                    if (owner == null) { dialog.StartPosition = FormStartPosition.CenterScreen; dialog.ShowInTaskbar = true; }
                     DialogResult answer = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
                     return answer == DialogResult.Yes ? 6 : question ? 7 : 8;
                 }
