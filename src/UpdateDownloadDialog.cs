@@ -31,7 +31,7 @@ namespace Radeoner
             progress.MinimumSize = new Size(0, font.Height + 4);
             var cancel = new ThemedButton { AutoSize = true, Anchor = AnchorStyles.Right, Padding = new Padding(6, 3, 6, 3),
                 Text = L.T("update.downloadCancel"), AccessibleName = L.T("update.downloadCancel").Replace("&", "") };
-            cancel.Click += (s, e) => { cancel.Enabled = false; cancellation.Cancel(); };
+            cancel.Click += (s, e) => { cancel.Enabled = false; status.Text = L.T("update.downloadCancelling"); cancellation.Cancel(); };
             var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(12), ColumnCount = 1, RowCount = 4 };
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -40,6 +40,7 @@ namespace Radeoner
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.Controls.Add(status, 0, 0); layout.Controls.Add(progress, 0, 1); layout.Controls.Add(cancel, 0, 3);
             Controls.Add(layout); CancelButton = cancel;
+            cancel.DialogResult = DialogResult.None;
             Accessibility.Order(this); Appearance.Apply(this, theme); Appearance.FollowSystem(this, theme);
         }
 
@@ -50,7 +51,7 @@ namespace Radeoner
             {
                 if (finished || IsDisposed || cancellation.IsCancellationRequested) return;
                 progress.SetPercentage(value);
-                status.Text = value == 100 ? L.T("update.restarting") : L.T("update.downloadPercent", value);
+                status.Text = value == 100 ? L.T("update.preparing") : L.T("update.downloadPercent", value);
             });
             try { Plan = await download(meter, cancellation.Token); }
             catch (OperationCanceledException ex) { if (!cancellation.IsCancellationRequested) Error = ex; }

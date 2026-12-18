@@ -247,6 +247,27 @@ internal static partial class Tests
                             foreach (var button in Descendants(dialog).OfType<Button>().Where(b => b.Visible && b.Enabled))
                                 await speech.Focus(dialog, button, language + "/" + button.AccessibleName);
                             await speech.Focus(dialog, details, language + "/driver information");
+
+                            page.Text = TestAmdPage;
+                            dialog.CheckOffer = (address, token) => Task.FromResult(new AmdDriverOffer { Release = new Version(26, 11, 2) });
+                            await (Task)Call(dialog, "Check");
+                            dialog.DownloadPackage = async (package, offer, progress, token) =>
+                            {
+                                progress.Report(42);
+                                await Task.Delay(System.Threading.Timeout.Infinite, token);
+                            };
+                            var preparation = (Task)Call(dialog, "Prepare");
+                            var cancel = Field<Button>(dialog, "close");
+                            try
+                            {
+                                await speech.Focus(dialog, cancel, language + "/cancel driver download");
+                                await speech.Focus(dialog, details, language + "/driver download percentage", L.T("amd.downloadPercent", 42));
+                            }
+                            finally
+                            {
+                                cancel.PerformClick();
+                                Pump(preparation);
+                            }
                         }
                         catch (Exception ex) { failure = ex; }
                         finally { dialog.Close(); }

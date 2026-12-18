@@ -14,6 +14,10 @@ namespace Radeoner
     {
         private readonly TextBox details = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill };
         private readonly TextBox page = new TextBox { Dock = DockStyle.Fill };
+        private readonly DriverProgressBar progressBar = new DriverProgressBar
+        {
+            Dock = DockStyle.Fill, Height = 18, Visible = false, AccessibleRole = AccessibleRole.ProgressBar
+        };
         private readonly Button check = Action("amd.check"), download = Action("amd.prepare"), install = Action("amd.install"),
             website = Action("amd.website"), terms = Action("amd.license"), close = Action("dialog.close"),
             choosePage = Action("amd.changePage");
@@ -26,6 +30,9 @@ namespace Radeoner
         private AmdDriverPackage prepared;
         private bool installing, closeAfterWork, current, findingPage;
         internal Func<Uri, CancellationToken, Task<AmdDriverOffer>> CheckOffer = AmdDriverPackage.Check;
+        internal Func<AmdDriverPackage, AmdDriverOffer, IProgress<int>, CancellationToken, Task> DownloadPackage =
+            (package, found, progress, token) => package.Download(found, progress, token);
+        internal Func<string, AmdDriverPackage, int> InstallPackage = AmdDriverPackage.RequestInstall;
         internal bool RefreshDriver { get; private set; }
 
         internal DriverUpdateDialog(GpuInfo gpu, Font font, string theme, bool draftChanges = false, bool startCheck = false)
@@ -50,11 +57,11 @@ namespace Radeoner
             var table = new TableLayoutPanel
             {
                 Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Padding = new Padding(12), ColumnCount = 1, RowCount = 6
+                Padding = new Padding(12), ColumnCount = 1, RowCount = 7
             };
             table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(160, Font.Height * 6)));
-            for (int i = 0; i < 5; i++) table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            for (int i = 1; i < table.RowCount; i++) table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
             actions.Controls.AddRange(new Control[] { check, download, install, close });
             var links = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
@@ -62,16 +69,25 @@ namespace Radeoner
             pageLabel.Text = page.AccessibleName;
             licenseNotice.Text = L.T("amd.licenseNotice");
             table.Controls.Add(details, 0, 0);
-            table.Controls.Add(licenseNotice, 0, 1);
-            table.Controls.Add(actions, 0, 2);
-            table.Controls.Add(links, 0, 3);
-            table.Controls.Add(pageLabel, 0, 4);
-            table.Controls.Add(page, 0, 5);
+            table.Controls.Add(progressBar, 0, 1);
+            table.Controls.Add(licenseNotice, 0, 2);
+            table.Controls.Add(actions, 0, 3);
+            table.Controls.Add(links, 0, 4);
+            table.Controls.Add(pageLabel, 0, 5);
+            table.Controls.Add(page, 0, 6);
             pageLabel.Visible = page.Visible = false;
             scroll.Controls.Add(table);
             Controls.Add(scroll);
             CancelButton = close;
-            close.Click += (s, e) => Close();
+            close.DialogResult = DialogResult.None;
+            close.Click += (s, e) =>
+            {
+                if (currentWork == null) { Close(); return; }
+                if (installing || currentWork.IsCancellationRequested) return;
+                currentWork.Cancel();
+                UpdateActions();
+                Status(L.T("amd.cancelling"));
+            };
             website.Click += (s, e) => OpenSite(AmdDriverPackage.SupportUrl);
             terms.Click += (s, e) => OpenSite(AmdDriverPackage.LicenseUrl);
             choosePage.Click += (s, e) => ShowPageEditor();
@@ -150,13 +166,21 @@ namespace Radeoner
             install.Enabled = ready && prepared != null && !RefreshDriver;
             licenseNotice.Visible = download.Enabled;
             choosePage.Enabled = terms.Enabled = website.Enabled = ready;
-            close.Enabled = !installing;
-            close.Text = L.T(current || RefreshDriver ? "amd.ok" : "dialog.close");
+            close.Enabled = !installing && (ready || !currentWork.IsCancellationRequested);
+            close.Text = L.T(!ready && !installing ? "amd.cancel" : current || RefreshDriver ? "amd.ok" : "dialog.close");
             close.AccessibleName = close.Text.Replace("&", "");
             AcceptButton = current || RefreshDriver ? close : page.Visible && check.Enabled ? check : null;
         }
 
         private void FocusDetails() { details.Focus(); details.Select(0, 0); }
+        private void ShowProgress(string name)
+        {
+            progressBar.Value = 0;
+            progressBar.AccessibleName = L.T(name);
+            progressBar.Style = ProgressBarStyle.Marquee;
+            progressBar.Show();
+        }
+
         private void Status(string message, bool focus = true)
         {
             details.Text = message;
@@ -179,11 +203,13 @@ namespace Radeoner
                 Status(initial);
                 string message;
                 try { message = await work(cancellation.Token); }
-                catch (OperationCanceledException) { message = L.T("amd.cancelled"); }
+                catch (OperationCanceledException) { message = L.T(cancellation.IsCancellationRequested ? "amd.cancelled" : "amd.timeout"); }
                 catch (Win32Exception ex) { message = ex.NativeErrorCode == 1223 ? L.T("amd.cancelled") : L.T("amd.error", ex.Message); }
                 catch (Exception ex) { message = L.T("amd.error", ex.Message); }
                 if (IsDisposed) return;
                 currentWork = null; installing = false;
+                progressBar.Hide();
+                progressBar.Style = ProgressBarStyle.Blocks;
                 if (closeAfterWork) { Close(); return; }
                 UpdateActions();
                 Status(message);
@@ -195,13 +221,16 @@ namespace Radeoner
             Uri address;
             if (!Uri.TryCreate(page.Text.Trim(), UriKind.Absolute, out address) || !AmdDriverPackage.IsProductPage(address))
             {
-                Status(L.T("amd.pageError")); ShowPageEditor();
+                ShowPageEditor();
+                Status(L.T("amd.pageError"));
                 return Task.FromResult(0);
             }
             ClearPrepared(); offer = null; current = false;
             return Run(L.T("amd.checking"), async token =>
             {
-                offer = await CheckOffer(address, token);
+                var found = await CheckOffer(address, token);
+                token.ThrowIfCancellationRequested();
+                offer = found;
                 current = installedVersion != null && offer.StoreVersions.Length > 0 && offer.StoreVersions.All(v => v <= installedVersion);
                 if (current) { offer = null; return L.T("amd.current"); }
                 string versions = offer.StoreVersions.Length == 0 ? L.T("common.unavailable") : string.Join(", ", offer.StoreVersions.Select(v => v.ToString()));
@@ -213,22 +242,37 @@ namespace Radeoner
         {
             var found = offer;
             if (found == null) return Task.FromResult(0);
-            return Run(L.T("amd.downloading", 0), async token =>
+            return Run(L.T("amd.downloading"), async token =>
             {
                 AmdDriverPackage stage = new AmdDriverPackage(Elevation.IsAdministrator);
                 try
                 {
-                    var progress = new Progress<long>(bytes =>
+                    ShowProgress("amd.downloadProgress");
+                    bool downloading = true;
+                    var progress = new Progress<int>(percent =>
                     {
-                        if (!token.IsCancellationRequested && currentWork != null && currentWork.Token == token && !IsDisposed)
-                            Status(L.T("amd.downloading", bytes), false);
+                        if (!downloading || token.IsCancellationRequested || currentWork == null || currentWork.Token != token || IsDisposed) return;
+                        progressBar.Style = ProgressBarStyle.Blocks;
+                        progressBar.Value = percent;
+                        Status(L.T("amd.downloadPercent", percent), false);
                     });
-                    await stage.Download(found, progress, token);
-                    if (!IsDisposed) Status(L.T("amd.verifying"));
+                    await DownloadPackage(stage, found, progress, token);
+                    downloading = false;
+                    token.ThrowIfCancellationRequested();
+                    if (!IsDisposed)
+                    {
+                        ShowProgress("amd.verifyProgress");
+                        Status(L.T("amd.verifying"));
+                    }
                     await Task.Run(() => stage.Prepare(instanceId, null, token));
                     token.ThrowIfCancellationRequested();
                     if (stage.Driver == null) return L.T("amd.incompatible");
-                    if (!stage.Driver.Newer) { current = true; offer = null; return L.T("amd.current"); }
+                    if (stage.Driver.CurrentVersion == null) return L.T("amd.unknownInstalled");
+                    if (!stage.Driver.Newer)
+                    {
+                        current = true; offer = null;
+                        return L.T("amd.notNewer", stage.Driver.Version, stage.Driver.CurrentVersion);
+                    }
                     prepared = stage; stage = null;
                     return L.T("amd.ready", prepared.Driver.CurrentVersion, prepared.Driver.Version);
                 }
@@ -244,8 +288,9 @@ namespace Radeoner
             installing = true;
             return Run(L.T("amd.installing"), async token =>
             {
+                ShowProgress("amd.installProgress");
                 int result;
-                try { result = await Task.Run(() => AmdDriverPackage.RequestInstall(instanceId, selected)); }
+                try { result = await Task.Run(() => InstallPackage(instanceId, selected)); }
                 finally { ClearPrepared(); offer = null; }
                 RefreshDriver = result == AmdDisplayInf.Installed || result == AmdDisplayInf.RestartRequired;
                 switch (result)
@@ -253,7 +298,7 @@ namespace Radeoner
                     case AmdDisplayInf.Installed: return L.T("amd.installedOk");
                     case AmdDisplayInf.RestartRequired: return L.T("amd.restart");
                     case AmdDisplayInf.Changed: return L.T("amd.changed");
-                    case AmdDisplayInf.NotBetter: current = true; return L.T("amd.current");
+                    case AmdDisplayInf.NotBetter: current = true; return L.T("amd.windowsKeptDriver");
                     default: return L.T("amd.error", "0x" + result.ToString("X8"));
                 }
             });
@@ -275,6 +320,26 @@ namespace Radeoner
         {
             if (keys == Keys.F6) { FocusDetails(); return true; }
             return base.ProcessCmdKey(ref message, keys);
+        }
+
+        private sealed class DriverProgressBar : ProgressBar
+        {
+            protected override AccessibleObject CreateAccessibilityInstance()
+            {
+                return new ProgressAccessibility(this);
+            }
+
+            private sealed class ProgressAccessibility : ControlAccessibleObject
+            {
+                private readonly DriverProgressBar bar;
+                internal ProgressAccessibility(DriverProgressBar bar) : base(bar) { this.bar = bar; }
+
+                public override string Value
+                {
+                    get { return bar.Style == ProgressBarStyle.Marquee ? null : base.Value; }
+                    set { base.Value = value; }
+                }
+            }
         }
     }
 }

@@ -288,7 +288,10 @@ namespace Radeoner
                 finished = true;
                 if (!closing && !IsDisposed)
                 {
-                    status.Text = L.T(cancellation.IsCancellationRequested || ex is OperationCanceledException ? "rgb.downloadCancelled" : "rgb.failed", ex.GetBaseException().Message); status.Focus();
+                    status.Text = cancellation.IsCancellationRequested ? L.T("rgb.downloadCancelled")
+                        : ex is OperationCanceledException ? L.T("rgb.downloadTimeout")
+                        : L.T("rgb.failed", ex.GetBaseException().Message);
+                    FocusStatus();
                     if (!cancellation.IsCancellationRequested) SystemDialogs.Show(this, Text, L.T("rgb.downloadTitle"), status.Text, false);
                 }
             }

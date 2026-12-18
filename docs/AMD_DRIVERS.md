@@ -45,6 +45,12 @@ several Windows driver versions in one release. Radeoner uses Windows SetupAPI
 to identify the compatible display INF and compares its version with the
 installed one.
 
+The download shows a percentage when AMD supplies the package size.
+The progress bar indicates ongoing work during package verification and
+installation. F6 focuses the current status for screen readers. Use **Cancel**
+or Escape to stop downloading or preparing the package and return to the
+update offer.
+
 Windows requests administrator privileges when starting Radeoner. At download
 time Radeoner verifies the AMD signature and prepares the display driver.
 At installation it checks the device and installed version again, then asks
@@ -104,6 +110,11 @@ Pobierz akceptuje warunki licencji AMD dostępne w tym oknie. Jeśli Radeoner
 nie rozpozna produktu automatycznie, użyj **Zmień stronę produktu AMD**
 i wklej adres angielskiej strony sterowników tej karty. Windows dopasowuje
 INF grafiki do wybranej karty, a Radeoner porównuje jego wersję z zainstalowaną.
+
+Podczas pobierania widać procent, jeśli AMD podaje rozmiar pakietu. Pasek
+sygnalizuje też trwające sprawdzanie pakietu i instalację. F6 przenosi fokus
+do bieżącego stanu. **Anuluj** lub Escape przerywa pobieranie albo
+przygotowanie pakietu i wraca do oferty aktualizacji.
 
 Windows prosi o uprawnienia administratora podczas uruchamiania Radeonera.
 Przy pobieraniu Radeoner sprawdza podpis AMD i przygotowuje sterownik. Przy
