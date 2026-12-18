@@ -178,7 +178,7 @@ namespace Radeoner
                     if (result != DialogResult.OK)
                     {
                         if (plan != null) UpdateInstall.CleanStaging(plan);
-                        updateStatus.Text = L.T("update.cancelled"); Announce(updateStatus.Text);
+                        updateStatus.Text = L.T("update.downloadCancelled"); Announce(updateStatus.Text);
                         return;
                     }
                 }

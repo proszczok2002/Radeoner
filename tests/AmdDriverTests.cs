@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Radeoner;
 
@@ -12,6 +15,23 @@ internal static partial class Tests
 
     private static void RunAmdDriverTests()
     {
+        Test("AMD download progress follows known length and stays indeterminate without it", () =>
+        {
+            byte[] data = new byte[512 * 1024];
+            var progress = new DriverProgress();
+            using (var input = new MemoryStream(data))
+            using (var output = new MemoryStream())
+            {
+                Check(AmdDriverPackage.Copy(input, output, data.Length, progress, CancellationToken.None).GetAwaiter().GetResult()
+                    == data.Length && output.Length == data.Length, "Incorrect copy length");
+                Check(progress.Values.SequenceEqual(new[] { 0, 25, 50, 75, 99 }), "Incorrect or repeated percentage");
+                input.Position = 0;
+                output.SetLength(0);
+                progress.Values.Clear();
+                AmdDriverPackage.Copy(input, output, null, progress, CancellationToken.None).GetAwaiter().GetResult();
+                Check(progress.Values.Count == 0 && output.Length == data.Length, "Unknown size produced a made-up percentage");
+            }
+        });
         Test("AMD product lookup selects the newest full AMD package in the matching Windows section", () =>
         {
             var address = new Uri(TestAmdPage);
@@ -101,5 +121,81 @@ internal static partial class Tests
             }
             finally { SystemDialogs.TestShow = null; L.Load("pl"); }
         });
+        Test("AMD download reports percentage and Cancel returns to the offer without closing", () =>
+        {
+            using (var dialog = new DriverUpdateDialog(new GpuInfo { Name = "Fixture", Id = TestInstanceId },
+                SystemFonts.MessageBoxFont, "system"))
+            {
+                dialog.Opacity = 0; dialog.Show();
+                Call(dialog, "ShowPageEditor");
+                Field<TextBox>(dialog, "page").Text = TestAmdPage;
+                dialog.CheckOffer = (address, token) => Task.FromResult(new AmdDriverOffer { Release = new Version(26, 11, 2) });
+                Pump((Task)Call(dialog, "Check"));
+                string stagedPath = null;
+                dialog.DownloadPackage = async (package, offer, progress, token) =>
+                {
+                    stagedPath = package.FilePath;
+                    File.WriteAllText(stagedPath, "partial download");
+                    progress.Report(42);
+                    await Task.Delay(Timeout.Infinite, token);
+                };
+                var preparation = (Task)Call(dialog, "Prepare");
+                Application.DoEvents();
+                var details = Field<TextBox>(dialog, "details");
+                var cancel = Field<Button>(dialog, "close");
+                var bar = Field<ProgressBar>(dialog, "progressBar");
+                Check(details.Text == L.T("amd.downloadPercent", 42) && cancel.AccessibleName == L.T("amd.cancel").Replace("&", ""),
+                    "Percentage or Cancel is missing");
+                Check(bar.Visible && bar.Style != ProgressBarStyle.Marquee && bar.Value == 42 &&
+                    bar.AccessibilityObject.Role == AccessibleRole.ProgressBar && bar.AccessibilityObject.Name == L.T("amd.downloadProgress") &&
+                    (bar.AccessibilityObject.Value ?? "").Contains("42"),
+                    "Download progress is not exposed as a named progress bar");
+                Check(cancel.Enabled && dialog.CancelButton == cancel && cancel.DialogResult == DialogResult.None
+                    && !Field<Button>(dialog, "install").Enabled,
+                    "Cancellation is not reachable or installation is enabled too soon");
+                cancel.PerformClick();
+                Pump(preparation);
+                Check(dialog.Visible && !bar.Visible && details.Text == L.T("amd.cancelled") && Field<Button>(dialog, "download").Enabled,
+                    "Cancellation did not return to the offer");
+                Check(!File.Exists(stagedPath), "A partially downloaded driver was retained");
+                dialog.Close();
+            }
+        });
+        Test("Driver installation shows a named indeterminate bar until Windows reports a result", () =>
+        {
+            using (var dialog = new DriverUpdateDialog(new GpuInfo { Name = "Fixture", Id = TestInstanceId },
+                SystemFonts.MessageBoxFont, "system"))
+            using (var finish = new ManualResetEventSlim())
+            {
+                dialog.Opacity = 0; dialog.Show();
+                typeof(DriverUpdateDialog).GetField("prepared", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    .SetValue(dialog, new AmdDriverPackage());
+                dialog.InstallPackage = (id, selected) =>
+                {
+                    if (!finish.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+                    return AmdDisplayInf.Installed;
+                };
+                var installation = (Task)Call(dialog, "Install");
+                var bar = Field<ProgressBar>(dialog, "progressBar");
+                try
+                {
+                    Check(bar.Visible && bar.Style == ProgressBarStyle.Marquee &&
+                        bar.AccessibilityObject.Role == AccessibleRole.ProgressBar && bar.AccessibilityObject.Name == L.T("amd.installProgress") &&
+                        string.IsNullOrEmpty(bar.AccessibilityObject.Value),
+                        "Installation is missing a named indeterminate bar");
+                    Check(!Field<Button>(dialog, "close").Enabled && Field<TextBox>(dialog, "details").Text == L.T("amd.installing"),
+                        "Installation offers cancellation or has the wrong status");
+                }
+                finally { finish.Set(); Pump(installation); }
+                Check(!bar.Visible && Field<TextBox>(dialog, "details").Text == L.T("amd.installedOk"), "Installation result is missing");
+                dialog.Close();
+            }
+        });
+    }
+
+    private sealed class DriverProgress : IProgress<int>
+    {
+        internal readonly List<int> Values = new List<int>();
+        public void Report(int value) { Values.Add(value); }
     }
 }

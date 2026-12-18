@@ -204,7 +204,7 @@ namespace Radeoner
             }
         }
 
-        internal async Task Download(AmdDriverOffer offer, IProgress<long> progress, CancellationToken token)
+        internal async Task Download(AmdDriverOffer offer, IProgress<int> progress, CancellationToken token)
         {
             if (!IsProductPage(offer.Page) || PackageVersion(offer.Package) == null) throw new IOException(L.T("amd.noPackage"));
             using (var client = Client())
@@ -217,27 +217,38 @@ namespace Radeoner
                     long? length = response.Content.Headers.ContentLength;
                     if (length < 32 * 1024 * 1024 || length > MaximumPackage) throw new IOException(L.T("amd.archive"));
                     using (var input = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
-                    using (var output = new FileStream(FilePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    using (token.Register(input.Dispose))
+                    using (var output = new FileStream(FilePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, true))
                     {
-                        long bytes = await Copy(input, output, MaximumPackage, progress, token).ConfigureAwait(false);
+                        long bytes;
+                        try { bytes = await Copy(input, output, length, progress, token).ConfigureAwait(false); }
+                        catch (Exception) { token.ThrowIfCancellationRequested(); throw; }
                         if (bytes < 32 * 1024 * 1024 || (length.HasValue && bytes != length.Value))
                             throw new IOException(L.T("amd.archive"));
                     }
+                    token.ThrowIfCancellationRequested();
+                    if (length.HasValue && progress != null) progress.Report(100);
                 }
             }
         }
 
-        private static async Task<long> Copy(Stream input, Stream output, long limit, IProgress<long> progress, CancellationToken token)
+        internal static async Task<long> Copy(Stream input, Stream output, long? length, IProgress<int> progress, CancellationToken token)
         {
-            long total = 0, last = 0;
+            long total = 0;
+            int previous = 0;
+            if (length > 0 && progress != null) progress.Report(0);
             var buffer = new byte[128 * 1024];
             int read;
             while ((read = await input.ReadAsync(buffer, 0, buffer.Length, token).ConfigureAwait(false)) > 0)
             {
                 total += read;
-                if (total > limit) throw new IOException(L.T("amd.archive"));
+                if (total > MaximumPackage || total > length) throw new IOException(L.T("amd.archive"));
                 await output.WriteAsync(buffer, 0, read, token).ConfigureAwait(false);
-                if (progress != null && total - last >= 4 * 1024 * 1024) { progress.Report(total / (1024 * 1024)); last = total; }
+                if (progress != null && length > 0)
+                {
+                    int percent = (int)Math.Min(99, total * 100 / length.Value);
+                    if (percent > previous) { previous = percent; progress.Report(percent); }
+                }
             }
             return total;
         }
