@@ -232,7 +232,11 @@ namespace Radeoner
                             + (SuggestStartupMigration ? " --migrate-startup" : "") + (DialogOwner == null ? " --tray" : ""));
                 }
             }
-            catch (Exception ex) { if (!disposed) Announce(L.T("update.installFailed", ex.Message)); }
+            catch (Exception ex)
+            {
+                Diagnostics.Log("update completion", ex);
+                if (!disposed) Announce(L.T("update.installFailed", ex.Message));
+            }
             finally { SetBusy(false); }
         }
         private void DisposeUpdates() { updateTimer.Dispose(); offerTimer.Dispose(); updateCancellation.Cancel(); updateCancellation.Dispose(); }

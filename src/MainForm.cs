@@ -198,6 +198,7 @@ namespace Radeoner
             }
             catch (Exception ex)
             {
+                Diagnostics.Log("startup registration", ex);
                 try { SetStartupCheck(startup.Enabled); } catch { SetStartupCheck(false); }
                 Failed(ex);
             }
@@ -216,7 +217,7 @@ namespace Radeoner
                     await ChangeStartup(SystemDialogs.Confirm(this, L.T("startup.migrate"), "Radeoner"));
                 }
             }
-            catch (Exception ex) { Failed(ex); }
+            catch (Exception ex) { Diagnostics.Log("startup migration", ex); Failed(ex); }
         }
         private async Task RestartApplication(string executable, string arguments)
         {

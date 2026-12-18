@@ -152,6 +152,9 @@ internal static partial class Tests
                     Pump((System.Threading.Tasks.Task)typeof(RgbDialog).GetMethod("Connect", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(rgb, null));
                     foreach (var control in Descendants(rgb).Where(c => c.Visible && c.Enabled && c.TabStop && (c is Button || c is NumericUpDown || c is TextBox || c is ComboBox))) CheckFocusVisible(control, "RGB/" + language + "/" + theme);
                     using (var image = new Bitmap(rgb.Width, rgb.Height)) { rgb.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size)); image.Save(TestFile("audit-rgb-" + language + "-" + theme + ".png")); }
+                    // Finish any focus and native accessibility messages from the capture before destroying the HWNDs.
+                    rgb.Hide();
+                    Application.DoEvents();
                     rgb.Close();
                 }
             }
