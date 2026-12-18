@@ -1,4 +1,6 @@
 using System;
+using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
@@ -7,12 +9,36 @@ namespace Radeoner
     internal sealed class NavigationComboBox : ComboBox
     {
         internal Action<int> Navigate;
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ComboInfo
+        {
+            internal int Size, EditLeft, EditTop, EditRight, EditBottom, Left, Top, Right, Bottom, State;
+            internal IntPtr Combo, Edit, List;
+        }
+        [DllImport("user32.dll")] private static extern bool GetComboBoxInfo(IntPtr window, ref ComboInfo info);
+        protected override void WndProc(ref Message message)
+        {
+            base.WndProc(ref message);
+            if (DrawMode != DrawMode.OwnerDrawFixed || Appearance.HighContrast || IsDisposed || Disposing) return;
+            using (var graphics = Appearance.NativePaint(message))
+            {
+                if (graphics == null) return;
+                var info = new ComboInfo { Size = Marshal.SizeOf(typeof(ComboInfo)) };
+                if (!GetComboBoxInfo(Handle, ref info)) return;
+                var button = Rectangle.FromLTRB(info.Left, info.Top, info.Right, info.Bottom);
+                button.Intersect(ClientRectangle);
+                if (button.IsEmpty) return;
+                Appearance.PaintArrow(graphics, button, false, Enabled);
+                using (var border = new Pen(Appearance.DarkBorder))
+                    graphics.DrawRectangle(border, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
+            }
+        }
         protected override void OnDrawItem(DrawItemEventArgs e)
         {
             if (DrawMode == DrawMode.Normal || Radeoner.Appearance.HighContrast) { base.OnDrawItem(e); return; }
             bool selected = (e.State & DrawItemState.Selected) != 0;
             bool disabled = !Enabled || (e.State & DrawItemState.Disabled) != 0;
-            var background = selected && !disabled ? System.Drawing.Color.FromArgb(72, 72, 80) : BackColor;
+            var background = selected && !disabled ? Appearance.DarkHighlight : BackColor;
             var text = disabled ? System.Drawing.Color.FromArgb(175, 175, 180) : ForeColor;
             using (var fill = new System.Drawing.SolidBrush(background)) e.Graphics.FillRectangle(fill, e.Bounds);
             if (e.Index >= 0)
@@ -30,18 +56,27 @@ namespace Radeoner
     internal sealed class NavigationTabs : TabControl
     {
         internal Action<int> Navigate;
+        internal bool DarkTheme;
         protected override void WndProc(ref Message message)
         {
             base.WndProc(ref message);
             // Preserve the native tab provider and keyboard handling.
-            bool print = message.Msg == 0x0317 || message.Msg == 0x0318;
-            if ((message.Msg == 0x000F || print && message.WParam != IntPtr.Zero) && DrawMode == TabDrawMode.OwnerDrawFixed && TabCount > 0 && !IsDisposed && !Disposing && !Radeoner.Appearance.HighContrast)
+            if (DarkTheme && DrawMode == TabDrawMode.OwnerDrawFixed && TabCount > 0 && !IsDisposed && !Disposing && !Radeoner.Appearance.HighContrast)
             {
-                var last = GetTabRect(TabCount - 1);
-                if (last.Right < ClientSize.Width - 8)
-                    using (var graphics = print ? System.Drawing.Graphics.FromHdc(message.WParam) : System.Drawing.Graphics.FromHwnd(Handle))
-                    using (var brush = new System.Drawing.SolidBrush(BackColor))
-                        graphics.FillRectangle(brush, last.Right, 0, ClientSize.Width - last.Right, last.Bottom + 2);
+                using (var graphics = Radeoner.Appearance.NativePaint(message))
+                {
+                    if (graphics == null) return;
+                    var page = Rectangle.Intersect(DisplayRectangle, ClientRectangle);
+                    using (var brush = new SolidBrush(Radeoner.Appearance.DarkSurface))
+                    {
+                        graphics.FillRectangle(brush, 0, 0, ClientSize.Width, page.Top);
+                        graphics.FillRectangle(brush, 0, page.Top, page.Left, page.Height);
+                        graphics.FillRectangle(brush, page.Right, page.Top, ClientSize.Width - page.Right, page.Height);
+                        graphics.FillRectangle(brush, 0, page.Bottom, ClientSize.Width, ClientSize.Height - page.Bottom);
+                    }
+                    for (int i = 0; i < TabCount; i++)
+                        Radeoner.Appearance.DrawTab(this, new DrawItemEventArgs(graphics, Font, GetTabRect(i), i, DrawItemState.Default));
+                }
             }
         }
         internal static int Direction(Keys keys)
@@ -72,7 +107,7 @@ namespace Radeoner
             };
             DrawItem += (s, e) => e.DrawDefault = true;
             DrawSubItem += (s, e) => e.DrawDefault = true;
-            SizeChanged += (s, e) => { if (!Disposing && !IsDisposed && Columns.Count >= 2 && ClientSize.Width > 80) { Columns[0].Width = Math.Max(100, ClientSize.Width * 45 / 100); Columns[1].Width = Math.Max(100, ClientSize.Width - Columns[0].Width - 24); } };
+            SizeChanged += (s, e) => { if (!Disposing && !IsDisposed && Columns.Count >= 2 && ClientSize.Width > 80) { Columns[0].Width = Math.Max(100, ClientSize.Width * 45 / 100); Columns[1].Width = Math.Max(100, ClientSize.Width - Columns[0].Width); } };
         }
         internal void Localize()
         { Columns[0].Text = L.T("sensors.parameter"); Columns[1].Text = L.T("sensors.value"); AccessibleName = L.T("ui.overviewName"); }

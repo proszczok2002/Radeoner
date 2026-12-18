@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.Serialization;
 using System.Runtime.Serialization.Json;
 using System.Text;
@@ -49,6 +50,7 @@ namespace Radeoner
         [DataMember(Order = 6)] public bool CheckUpdatesOnStartup = true;
         [DataMember(Order = 7)] public int UpdateIntervalMinutes = 60;
         [DataMember(Order = 8, EmitDefaultValue = false)] public bool StartupMigrated;
+        [DataMember(Order = 9, EmitDefaultValue = false)] internal string[] TrayProfiles;
         [OnDeserializing]
         private void Defaults(StreamingContext context)
         { RefreshSensors = true; CheckUpdates = true; CheckUpdatesOnStartup = true; UpdateIntervalMinutes = 60; }
@@ -65,6 +67,10 @@ namespace Radeoner
                 if (s.Theme != "light" && s.Theme != "dark" && s.Theme != "system") s.Theme = "system";
                 if (s.TextScale < 100 || s.TextScale > 200 || s.TextScale % 25 != 0) s.TextScale = 100;
                 if (s.UpdateIntervalMinutes < 5 || s.UpdateIntervalMinutes > 10080) s.UpdateIntervalMinutes = 60;
+                if (s.TrayProfiles != null)
+                    s.TrayProfiles = s.TrayProfiles.Where(p => !string.IsNullOrWhiteSpace(p) && p.Length < 4096
+                        && p.IndexOfAny(Path.GetInvalidPathChars()) < 0 && Path.IsPathRooted(p))
+                        .Distinct(StringComparer.OrdinalIgnoreCase).Take(64).ToArray();
                 return s;
             }
             catch (Exception)

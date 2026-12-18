@@ -15,7 +15,7 @@ namespace Radeoner
         private readonly FlowLayoutPanel updateFields = new FlowLayoutPanel();
         private readonly GroupBox updateGroup = new GroupBox();
         private readonly CheckBox automaticUpdates = new ThemedCheckBox { AutoSize = true }, updatesAtStartup = new ThemedCheckBox { AutoSize = true };
-        private readonly NumericUpDown updateMinutes = new NumericUpDown { Minimum = 5, Maximum = 10080, Width = 130 };
+        private readonly NumericUpDown updateMinutes = new ThemedNumber { Minimum = 5, Maximum = 10080, Width = 130 };
         private readonly Label updateIntervalLabel = new Label { AutoSize = true }, updateVersionLabel = new Label { AutoSize = true }, updateNote = new Label { AutoSize = true, MaximumSize = new Size(820, 0) };
         private readonly Button checkUpdate = Button(), installUpdate = Button();
         private readonly Button driverUpdate = Button();
@@ -45,10 +45,10 @@ namespace Radeoner
             updateTimer.Tick += async (s, e) => await CheckUpdates(false);
             offerTimer.Tick += (s, e) => QueueUpdateOffer();
         }
-        private async Task ShowDriverUpdater()
+        private async Task ShowDriverUpdater(bool fromTray = false)
         {
-            ShowFromTray();
-            if (busy || disposed) return;
+            if (busy || disposed || showingUpdateOffer) return;
+            if (!fromTray) ShowFromTray();
             var selected = snapshot == null ? null : snapshot.Gpu;
             SetBusy(true);
             try
@@ -57,7 +57,7 @@ namespace Radeoner
                 if (disposed) return;
                 using (var dialog = new DriverUpdateDialog(selected, Font, settings.Theme, dirty, true))
                 {
-                    dialog.ShowDialog(this);
+                    ShowToolDialog(dialog);
                     if (dialog.RefreshDriver && !disposed)
                     {
                         if (backend != null) { backend.Dispose(); backend = null; }
@@ -92,6 +92,7 @@ namespace Radeoner
         {
             updateFields.Enabled = !busy && !updateInstalling;
             checkUpdate.Enabled = !busy && !updateChecking && !updateInstalling;
+            trayAppUpdate.Enabled = menuAppUpdate.Enabled = checkUpdate.Enabled && !showingUpdateOffer;
             installUpdate.Enabled = !busy && !updateChecking && !updateInstalling && availableUpdate != null;
             updatesAtStartup.Enabled = automaticUpdates.Checked; updateMinutes.Enabled = automaticUpdates.Checked;
         }
@@ -116,11 +117,11 @@ namespace Radeoner
             ConfigureUpdateTimer();
             if (settings.CheckUpdates && settings.CheckUpdatesOnStartup && !SuppressAutomaticUpdateChecks && !disposed) await CheckUpdates(false);
         }
-        private async Task CheckUpdates(bool manual)
+        private async Task CheckUpdates(bool manual, bool fromTray = false)
         {
             if (updateChecking || updateInstalling || showingUpdateOffer || disposed) return;
             updateChecking = true; UpdateUpdateActions(); updateStatus.Text = L.T("update.checking");
-            if (manual) { SelectPage(4); Announce(updateStatus.Text); }
+            if (manual) { if (!fromTray) SelectPage(4); Announce(updateStatus.Text); }
             try
             {
                 using (var transport = new GithubTransport()) availableUpdate = await new UpdateFeed(transport).CheckAsync(new Version(BuildInfo.AssemblyVersion), updateCancellation.Token);
@@ -128,10 +129,17 @@ namespace Radeoner
                 updateStatus.Text = availableUpdate == null ? L.T("update.upToDate", L.Version, DateTime.Now.ToString("HH:mm:ss")) : L.T("update.available", availableUpdate.Manifest.DisplayVersion);
                 if (manual || availableUpdate != null) Announce(updateStatus.Text);
                 if (availableUpdate != null && (manual || notifiedVersion != availableUpdate.Manifest.Version)) pendingUpdateOffer = true;
-                else if (manual && availableUpdate == null) SystemDialogs.Info(this, updateStatus.Text, "Radeoner");
+                else if (manual && availableUpdate == null) SystemDialogs.Info(DialogOwner, updateStatus.Text, "Radeoner");
             }
             catch (OperationCanceledException) { if (!disposed) updateStatus.Text = L.T("update.cancelled"); }
-            catch (Exception ex) { if (!disposed) { updateStatus.Text = L.T("update.checkFailed", ex.Message); if (manual) Announce(updateStatus.Text); } }
+            catch (Exception ex)
+            {
+                if (!disposed)
+                {
+                    updateStatus.Text = L.T("update.checkFailed", ex.Message);
+                    if (manual) { Announce(updateStatus.Text); if (fromTray) SystemDialogs.Info(DialogOwner, updateStatus.Text, "Radeoner"); }
+                }
+            }
             finally { updateChecking = false; if (!disposed) { UpdateUpdateActions(); QueueUpdateOffer(); } }
         }
         private void QueueUpdateOffer()
@@ -144,15 +152,15 @@ namespace Radeoner
         private async Task DownloadAndInstallUpdate()
         {
             if (availableUpdate == null || busy || updateChecking || updateInstalling || disposed || showingUpdateOffer) return;
-            ShowFromTray();
             bool accepted; showingUpdateOffer = true; notifiedVersion = availableUpdate.Manifest.Version;
-            string notes = UpdateFeed.ReadableNotes(availableUpdate.ReleaseNotes);
-            string summary = L.T("update.confirm", L.Version, availableUpdate.Manifest.DisplayVersion) + (dirty ? "\r\n" + L.T("update.unsaved") : "");
+            var update = availableUpdate;
+            string notes = UpdateFeed.ReadableNotes(update.ReleaseNotes);
+            string summary = L.T("update.confirm", L.Version, update.Manifest.DisplayVersion) + (dirty ? "\r\n" + L.T("update.unsaved") : "");
             try
             {
-                using (var dialog = new DetailsDialog(L.T("update.availableTitle", availableUpdate.Manifest.DisplayVersion),
+                using (var dialog = new DetailsDialog(L.T("update.availableTitle", update.Manifest.DisplayVersion),
                     summary + "\r\n\r\n" + L.T("update.changes") + "\r\n" + notes, Font, settings.Theme, true))
-                    accepted = dialog.ShowDialog(this) == DialogResult.Yes;
+                    accepted = ShowToolDialog(dialog) == DialogResult.Yes;
             }
             finally { showingUpdateOffer = false; }
             if (!accepted) return;
@@ -160,10 +168,20 @@ namespace Radeoner
             try
             {
                 await FinishSensorRead(); Announce(L.T("update.downloading")); updateStatus.Text = status.Text;
-                byte[] archive;
-                using (var transport = new GithubTransport()) archive = await new UpdateFeed(transport).DownloadAsync(availableUpdate, updateCancellation.Token);
-                using (var parent = Process.GetCurrentProcess())
-                    plan = await Task.Run(() => UpdateInstall.Stage(availableUpdate, archive, AppDomain.CurrentDomain.BaseDirectory, parent, false, false));
+                using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(updateCancellation.Token))
+                using (var dialog = new UpdateDownloadDialog(update.Manifest.DisplayVersion, Font, settings.Theme, cancellation,
+                    (progress, token) => PrepareUpdate(update, progress, token)))
+                {
+                    DialogResult result = ShowToolDialog(dialog);
+                    plan = dialog.Plan;
+                    if (dialog.Error != null) throw dialog.Error;
+                    if (result != DialogResult.OK)
+                    {
+                        if (plan != null) UpdateInstall.CleanStaging(plan);
+                        updateStatus.Text = L.T("update.cancelled"); Announce(updateStatus.Text);
+                        return;
+                    }
+                }
                 Announce(L.T("update.restarting"));
                 using (var worker = UpdateInstall.StartWorker(plan)) { if (worker == null) throw new IOException(L.T("update.workerFailed")); }
                 workerStarted = true; exitRequested = true; timer.Stop(); updateTimer.Stop(); busy = false; Close();
@@ -171,9 +189,21 @@ namespace Radeoner
             catch (Exception ex)
             {
                 if (plan != null && !workerStarted) try { UpdateInstall.CleanStaging(plan); } catch { }
-                if (!disposed) { updateStatus.Text = L.T("update.installFailed", ex.Message); Announce(updateStatus.Text); }
+                if (!disposed)
+                {
+                    updateStatus.Text = L.T("update.installFailed", ex.Message); Announce(updateStatus.Text);
+                    SystemDialogs.Info(DialogOwner, updateStatus.Text, "Radeoner");
+                }
             }
             finally { updateInstalling = false; SetBusy(false); }
+        }
+        private static async Task<UpdatePlan> PrepareUpdate(AvailableUpdate update, IProgress<int> progress, CancellationToken token)
+        {
+            byte[] archive;
+            using (var transport = new GithubTransport())
+                archive = await new UpdateFeed(transport).DownloadAsync(update, token, progress).ConfigureAwait(false);
+            using (var parent = Process.GetCurrentProcess())
+                return await Task.Run(() => UpdateInstall.Stage(update, archive, AppDomain.CurrentDomain.BaseDirectory, parent, true, false), token).ConfigureAwait(false);
         }
         private async Task CompleteUpdate()
         {
@@ -186,10 +216,20 @@ namespace Radeoner
                 if (plan.SmokeExit) await RequestExit();
                 else
                 {
+                    string notes = plan.ReleaseNotes;
+                    if (string.IsNullOrEmpty(notes))
+                        using (var stream = typeof(MainForm).Assembly.GetManifestResourceStream("Radeoner.ReleaseNotes"))
+                            if (stream != null)
+                                using (var reader = new StreamReader(stream)) notes = UpdateFeed.ReadableNotes(reader.ReadToEnd());
+                    using (var dialog = new DetailsDialog(L.T("update.completedTitle", plan.DisplayVersion),
+                        string.IsNullOrWhiteSpace(notes) ? L.T("update.noNotes") : notes, Font, settings.Theme, updateCompleted: true))
+                    {
+                        if (ShowToolDialog(dialog) == DialogResult.Yes) ShowFromTray();
+                    }
                     SuggestStartupMigration = new Version(plan.OldVersion) <= new Version(1, 0, 10, 0);
                     if (!Elevation.IsAdministrator)
                         await RestartApplication(Application.ExecutablePath, "--launch-user " + Elevation.UserSid
-                            + (SuggestStartupMigration ? " --migrate-startup" : ""));
+                            + (SuggestStartupMigration ? " --migrate-startup" : "") + (DialogOwner == null ? " --tray" : ""));
                 }
             }
             catch (Exception ex) { if (!disposed) Announce(L.T("update.installFailed", ex.Message)); }

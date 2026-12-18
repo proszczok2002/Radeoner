@@ -77,7 +77,10 @@ namespace Radeoner
             return uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && string.IsNullOrEmpty(uri.UserInfo) &&
                 (uri.Host == "api.github.com" || uri.Host == "github.com" || uri.Host == "release-assets.githubusercontent.com" || uri.Host == "objects.githubusercontent.com");
         }
-        public async Task<byte[]> GetAsync(Uri uri, int maximumBytes, CancellationToken cancellation)
+        public Task<byte[]> GetAsync(Uri uri, int maximumBytes, CancellationToken cancellation)
+        { return GetAsync(uri, maximumBytes, cancellation, null); }
+
+        internal async Task<byte[]> GetAsync(Uri uri, int maximumBytes, CancellationToken cancellation, IProgress<long> progress)
         {
             for (int redirect = 0; redirect < 6; redirect++)
             {
@@ -99,6 +102,7 @@ namespace Radeoner
                         {
                             if (output.Length + count > maximumBytes) throw new InvalidOperationException(L.T("update.tooLarge"));
                             output.Write(buffer, 0, count);
+                            if (progress != null) progress.Report(output.Length);
                         }
                         return output.ToArray();
                     }
@@ -184,13 +188,30 @@ namespace Radeoner
             if (new Version(manifest.Version) <= current) return null;
             return new AvailableUpdate { Manifest = manifest, Tag = release.Tag, DownloadUrl = packages[0].Url, ReleaseNotes = release.Body, ReleaseUrl = "https://github.com/" + Repository + "/releases/tag/" + release.Tag };
         }
-        internal async Task<byte[]> DownloadAsync(AvailableUpdate update, CancellationToken cancellation)
+        internal async Task<byte[]> DownloadAsync(AvailableUpdate update, CancellationToken cancellation, IProgress<int> progress = null)
         {
             ValidateManifest(update.Manifest);
             if (!IsReleaseAsset(update.DownloadUrl, update.Tag, update.Manifest.Asset)) throw new InvalidOperationException(L.T("update.untrustedUrl"));
-            byte[] bytes = await transport.GetAsync(new Uri(update.DownloadUrl), MaximumArchiveBytes, cancellation).ConfigureAwait(false);
+            var network = transport as GithubTransport;
+            var uri = new Uri(update.DownloadUrl);
+            byte[] bytes = progress != null && network != null
+                ? await network.GetAsync(uri, MaximumArchiveBytes, cancellation, new DownloadProgress(update.Manifest.Size, progress)).ConfigureAwait(false)
+                : await transport.GetAsync(uri, MaximumArchiveBytes, cancellation).ConfigureAwait(false);
             if (bytes.LongLength != update.Manifest.Size || !string.Equals(Hash(bytes), update.Manifest.Sha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException(L.T("update.hashMismatch"));
+            if (progress != null) progress.Report(100);
             return bytes;
+        }
+        private sealed class DownloadProgress : IProgress<long>
+        {
+            private readonly long size;
+            private readonly IProgress<int> progress;
+            private int previous;
+            internal DownloadProgress(long size, IProgress<int> progress) { this.size = size; this.progress = progress; }
+            public void Report(long bytes)
+            {
+                int percent = (int)Math.Min(99, bytes * 100 / size);
+                if (percent > previous) { previous = percent; progress.Report(percent); }
+            }
         }
     }
 }
