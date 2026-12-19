@@ -1,6 +1,6 @@
 # Radeoner
 
-**1.10** añade el control directo de RGB para la ASUS TUF Radeon RX 9070 XT Gaming OC. [Cambios](docs/releases/v1.10.md#español)
+**1.15** permite instalar el controlador gráfico AMD sin conexión desde el paquete EXE completo. [Cambios](docs/releases/v1.15.md#español)
 
 Panel AMD GPU ligero y portátil para Windows, con controles nativos de
 Windows Forms, manejo por teclado y compatibilidad con NVDA.

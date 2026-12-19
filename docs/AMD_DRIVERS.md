@@ -51,6 +51,15 @@ installation. F6 focuses the current status for screen readers. Use **Cancel**
 or Escape to stop downloading or preparing the package and return to the
 update offer.
 
+**Offline or first installation.** Copy the full AMD driver EXE to the target
+computer or a USB drive. In **Settings → AMD driver update**, choose **Open
+AMD package from file** and then **Install** after verification. Radeoner can
+identify the PCI display adapter before Windows has installed the AMD driver,
+including when Windows uses Microsoft Basic Display Adapter. Windows must be
+able to verify the AMD signature with local trust data. Radeoner extracts the
+display files and installs the compatible signed INF. It offers to disable
+recognized optional AMD background components after a successful installation.
+
 Windows requests administrator privileges when starting Radeoner. At download
 time Radeoner verifies the AMD signature and prepares the display driver.
 At installation it checks the device and installed version again, then asks
@@ -115,6 +124,15 @@ Podczas pobierania widać procent, jeśli AMD podaje rozmiar pakietu. Pasek
 sygnalizuje też trwające sprawdzanie pakietu i instalację. F6 przenosi fokus
 do bieżącego stanu. **Anuluj** lub Escape przerywa pobieranie albo
 przygotowanie pakietu i wraca do oferty aktualizacji.
+
+**Instalacja offline lub po formacie.** Zapisz pełny pakiet EXE ze strony AMD
+na tym komputerze albo na pendrivie. W **Ustawienia → Aktualizacja sterownika
+AMD** wybierz **Otwórz pakiet AMD z pliku**, a po sprawdzeniu **Zainstaluj**.
+Radeoner rozpoznaje kartę PCI także przed instalacją sterownika AMD, w tym
+gdy Windows używa podstawowej karty graficznej Microsoft. Windows weryfikuje
+podpis AMD na podstawie lokalnych danych zaufania. Radeoner rozpakowuje
+pliki grafiki i instaluje pasujący, podpisany INF. Po udanej instalacji
+pyta o wyłączenie rozpoznanych dodatkowych składników AMD działających w tle.
 
 Windows prosi o uprawnienia administratora podczas uruchamiania Radeonera.
 Przy pobieraniu Radeoner sprawdza podpis AMD i przygotowuje sterownik. Przy

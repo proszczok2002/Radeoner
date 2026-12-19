@@ -20,7 +20,8 @@ namespace Radeoner
         {
             if (args.Length == 2 && args[0] == "--apply-update") return UpdateInstall.RunWorker(Path.GetFullPath(args[1]));
             if (args.Length == 2 && args[0] == "--driver-worker") return DriverHost.Run(int.Parse(args[1]), DriverHost.CreateBackend);
-            if (args.Length == 6 && args[0] == "--install-amd-driver") return AmdDriverPackage.Install(args[1], args[2], args[3], args[4], args[5]);
+            if ((args.Length == 6 || (args.Length == 7 && args[6] == "--offline")) && args[0] == "--install-amd-driver")
+                return AmdDriverPackage.Install(args[1], args[2], args[3], args[4], args[5], args.Length == 7);
             if (args.Length == 2 && args[0] == "--amd-background" && (args[1] == "pause" || args[1] == "restore"))
                 return AmdBackground.Run(args[1] == "pause");
             L.Load(AppSettings.Load(AppSettings.DefaultPath).Language);

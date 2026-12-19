@@ -33,16 +33,18 @@ namespace Radeoner
             catch (Exception ex) { Diagnostics.Log("read AMD background state", ex); }
         }
 
-        private async Task ChangeAmdBackground()
+        private async Task ChangeAmdBackground(bool afterOfflineInstall = false)
         {
             if (busy || updateInstalling) return;
             RefreshAmdBackgroundChoice();
             bool pause = !pauseAmd.Checked;
+            if (afterOfflineInstall && !pause) return;
             string title = L.T("amdBackground.group"), message = null;
             SetBusy(true);
             try
             {
-                if (!SystemDialogs.Confirm(this, L.T(pause ? "amdBackground.confirmPause" : "amdBackground.confirmRestore"), title))
+                string question = afterOfflineInstall ? "amd.localBackground" : pause ? "amdBackground.confirmPause" : "amdBackground.confirmRestore";
+                if (!SystemDialogs.Confirm(DialogOwner, L.T(question), title))
                     return;
                 Announce(L.T("amdBackground.working"));
                 int result = await Task.Run(() => AmdBackground.Request(pause));
@@ -83,7 +85,7 @@ namespace Radeoner
             if (message != null && !disposed)
             {
                 Announce(message);
-                SystemDialogs.Info(this, message, title);
+                SystemDialogs.Info(DialogOwner, message, title);
             }
         }
     }
