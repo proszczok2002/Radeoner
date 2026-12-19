@@ -30,6 +30,7 @@ namespace Radeoner
         private readonly string folder;
         private readonly bool elevated;
         private readonly FileStream lease;
+        private bool offline;
         internal string FilePath { get { return Path.Combine(folder, "amd-driver.exe"); } }
         internal string Hash { get; private set; }
         internal AmdDisplayInf Driver { get; private set; }
@@ -253,13 +254,30 @@ namespace Radeoner
             return total;
         }
 
+        internal async Task Import(string path, IProgress<int> progress, CancellationToken token)
+        {
+            if (!string.Equals(Path.GetExtension(path), ".exe", StringComparison.OrdinalIgnoreCase))
+                throw new IOException(L.T("amd.localInvalid"));
+            using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, true))
+            {
+                long length = input.Length;
+                if (length < 32 * 1024 * 1024 || length > MaximumPackage) throw new IOException(L.T("amd.localInvalid"));
+                using (var output = new FileStream(FilePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024, true))
+                    if (await Copy(input, output, length, progress, token).ConfigureAwait(false) != length)
+                        throw new IOException(L.T("amd.localInvalid"));
+            }
+            token.ThrowIfCancellationRequested();
+            offline = true;
+            if (progress != null) progress.Report(100);
+        }
+
         internal void Prepare(string instanceId, string expectedHash, CancellationToken token)
         {
             string payload = Path.Combine(folder, "display-payload.7z");
             using (var input = File.OpenRead(FilePath))
             {
                 if (input.Length > MaximumPackage) throw new IOException(L.T("amd.archive"));
-                Hash = AmdPackageTrust.VerifyAndHash(input);
+                Hash = AmdPackageTrust.VerifyAndHash(input, offline);
                 if (expectedHash != null && !string.Equals(Hash, expectedHash, StringComparison.Ordinal))
                     throw new IOException(L.T("amd.changed"));
                 token.ThrowIfCancellationRequested();
@@ -343,7 +361,7 @@ namespace Radeoner
         {
             if (package.elevated && Elevation.IsAdministrator) return package.Driver.Install(instanceId);
             string arguments = "--install-amd-driver \"" + instanceId + "\" \"" + package.FilePath + "\" "
-                + package.Hash + " " + package.Driver.Hash + " " + package.Driver.Version;
+                + package.Hash + " " + package.Driver.Hash + " " + package.Driver.Version + (package.offline ? " --offline" : "");
             using (var process = Process.Start(new ProcessStartInfo(typeof(AmdDriverPackage).Assembly.Location, arguments)
                 { UseShellExecute = true, Verb = "runas", WorkingDirectory = Environment.SystemDirectory }))
             {
@@ -353,7 +371,7 @@ namespace Radeoner
             }
         }
 
-        internal static int Install(string instanceId, string source, string packageHash, string infHash, string version)
+        internal static int Install(string instanceId, string source, string packageHash, string infHash, string version, bool offline = false)
         {
             Version expected;
             if (!AmdDisplayInf.IsAmdInstance(instanceId) || !UpdateFeed.ValidHash(packageHash)
@@ -364,7 +382,7 @@ namespace Radeoner
             {
                 using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
                     if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)) return 5;
-                using (var stage = new AmdDriverPackage(true))
+                using (var stage = new AmdDriverPackage(true) { offline = offline })
                 {
                     using (var input = File.OpenRead(source))
                     using (var output = new FileStream(stage.FilePath, FileMode.CreateNew, FileAccess.Write, FileShare.None))

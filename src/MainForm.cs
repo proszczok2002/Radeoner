@@ -134,7 +134,9 @@ namespace Radeoner
                     if (disposed) return;
                     RunDownloadCleanup();
                 }
-                if (OpenDriverUpdater) await ShowDriverUpdater();
+                if (OpenDriverUpdater || (!SuppressAutomaticUpdateChecks && !startInTray && UpdateCompletionPlan == null
+                    && !File.Exists(settingsPath) && snapshot != null && snapshot.Gpu.NeedsDriver))
+                    await ShowDriverUpdater();
                 StartUpdateChecks();
             };
             FormClosing += HandleClosing; SystemEvents.UserPreferenceChanged += SystemPreferencesChanged;

@@ -10,6 +10,7 @@ namespace Radeoner
     {
         [DataMember] public int Index, Type;
         [DataMember] public string Name, Id, Memory, Driver;
+        [DataMember(EmitDefaultValue = false)] public bool NeedsDriver;
         public string MemoryDescription { get { return string.IsNullOrEmpty(Memory) ? L.T("common.unavailable") : Memory; } }
         public string DriverDescription { get { return string.IsNullOrEmpty(Driver) ? L.T("common.unavailable") : Driver; } }
         public override string ToString() { return Name + " (" + L.T(Type == 1 ? "gpu.integrated" : Type == 2 ? "gpu.discrete" : "gpu.unknown") + ")"; }

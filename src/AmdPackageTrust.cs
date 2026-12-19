@@ -44,7 +44,7 @@ namespace Radeoner
         private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr signer, uint index);
 
         // Use the publisher Windows validated, including the file digest and certificate chain.
-        internal static string VerifyAndHash(FileStream file)
+        internal static string VerifyAndHash(FileStream file, bool offline = false)
         {
             Guid action = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
             var data = new TrustData
@@ -54,7 +54,7 @@ namespace Radeoner
                 Revocation = 1, // WTD_REVOKE_WHOLECHAIN
                 UnionChoice = 1, // WTD_CHOICE_FILE
                 StateAction = 1, // WTD_STATEACTION_VERIFY
-                ProviderFlags = 0x80 // WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT
+                ProviderFlags = 0x80u | (offline ? 0x1000u : 0u) // Chain revocation, with cached URL data for local packages.
             };
             IntPtr path = IntPtr.Zero;
             try
@@ -67,7 +67,8 @@ namespace Radeoner
                     Path = path,
                     Handle = file.SafeFileHandle.DangerousGetHandle()
                 }, data.File, false);
-                if (WinVerifyTrust(new IntPtr(-1), ref action, ref data) != 0) throw new IOException(L.T("amd.signature"));
+                if (WinVerifyTrust(new IntPtr(-1), ref action, ref data) != 0)
+                    throw new IOException(L.T(offline ? "amd.localSignature" : "amd.signature"));
                 var provider = WTHelperProvDataFromStateData(data.State);
                 var signer = provider == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvSignerFromChain(provider, 0, false, 0);
                 var certificate = signer == IntPtr.Zero ? IntPtr.Zero : WTHelperGetProvCertFromChain(signer, 0);

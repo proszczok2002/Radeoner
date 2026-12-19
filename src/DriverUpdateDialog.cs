@@ -20,7 +20,7 @@ namespace Radeoner
         };
         private readonly Button check = Action("amd.check"), download = Action("amd.prepare"), install = Action("amd.install"),
             website = Action("amd.website"), terms = Action("amd.license"), close = Action("dialog.close"),
-            choosePage = Action("amd.changePage");
+            choosePage = Action("amd.changePage"), localFile = Action("amd.localOpen");
         private readonly Label pageLabel = new Label { AutoSize = true }, licenseNotice = new Label { AutoSize = true };
         private readonly string introduction, instanceId;
         private readonly Version installedVersion;
@@ -29,11 +29,13 @@ namespace Radeoner
         private AmdDriverOffer offer;
         private AmdDriverPackage prepared;
         private bool installing, closeAfterWork, current, findingPage;
+        private bool preparedFromFile;
         internal Func<Uri, CancellationToken, Task<AmdDriverOffer>> CheckOffer = AmdDriverPackage.Check;
         internal Func<AmdDriverPackage, AmdDriverOffer, IProgress<int>, CancellationToken, Task> DownloadPackage =
             (package, found, progress, token) => package.Download(found, progress, token);
         internal Func<string, AmdDriverPackage, int> InstallPackage = AmdDriverPackage.RequestInstall;
         internal bool RefreshDriver { get; private set; }
+        internal bool OfferBackgroundCleanup { get; private set; }
 
         internal DriverUpdateDialog(GpuInfo gpu, Font font, string theme, bool draftChanges = false, bool startCheck = false)
         {
@@ -49,7 +51,8 @@ namespace Radeoner
             ShowInTaskbar = false;
 
             introduction = (gpu == null ? L.T("amd.noGpu") : L.T("amd.installed", gpu.Name, gpu.DriverDescription))
-                + "\r\n\r\n" + L.T("amd.instructions");
+                + "\r\n\r\n" + L.T(gpu != null && gpu.NeedsDriver ? "amd.firstInstructions" : "amd.instructions")
+                + "\r\n" + L.T("amd.localTip");
             details.AccessibleName = L.T("amd.details");
             details.Text = introduction;
             page.AccessibleName = L.T("amd.page");
@@ -63,7 +66,7 @@ namespace Radeoner
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, Math.Max(160, Font.Height * 6)));
             for (int i = 1; i < table.RowCount; i++) table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-            actions.Controls.AddRange(new Control[] { check, download, install, close });
+            actions.Controls.AddRange(new Control[] { check, download, localFile, install, close });
             var links = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
             links.Controls.AddRange(new Control[] { choosePage, website, terms });
             pageLabel.Text = page.AccessibleName;
@@ -93,6 +96,7 @@ namespace Radeoner
             choosePage.Click += (s, e) => ShowPageEditor();
             check.Click += async (s, e) => await Check();
             download.Click += async (s, e) => await Prepare();
+            localFile.Click += async (s, e) => await ChooseLocalFile();
             install.Click += async (s, e) => await Install();
             page.TextChanged += (s, e) =>
             {
@@ -140,7 +144,9 @@ namespace Radeoner
             if (!IsDisposed) UpdateActions();
             if (IsDisposed || currentWork != null || page.TextLength != 0 || page.Visible) return;
             page.Text = suggestion;
-            if (startCheck && suggestion.Length != 0) await Check();
+            if (startCheck && !gpu.NeedsDriver && suggestion.Length != 0 && installedVersion != null
+                && System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable())
+                await Check();
         }
 
         private void ShowPageEditor()
@@ -163,6 +169,7 @@ namespace Radeoner
             page.ReadOnly = !ready;
             check.Enabled = ready && (!findingPage || page.Visible) && !current && !RefreshDriver && AmdDisplayInf.IsAmdInstance(instanceId);
             download.Enabled = ready && !current && offer != null && prepared == null && !RefreshDriver;
+            localFile.Enabled = ready && !RefreshDriver && AmdDisplayInf.IsAmdInstance(instanceId);
             install.Enabled = ready && prepared != null && !RefreshDriver;
             licenseNotice.Visible = download.Enabled;
             choosePage.Enabled = terms.Enabled = website.Enabled = ready;
@@ -238,25 +245,41 @@ namespace Radeoner
             });
         }
 
-        private Task Prepare()
+        private async Task ChooseLocalFile()
+        {
+            using (var picker = new OpenFileDialog
+            {
+                Title = L.T("amd.localOpen"), Filter = L.T("amd.localFilter"),
+                CheckFileExists = true, RestoreDirectory = true
+            })
+                if (picker.ShowDialog(this) == DialogResult.OK) await PreparePackage(picker.FileName);
+        }
+
+        private Task Prepare() { return PreparePackage(null); }
+
+        private Task PreparePackage(string source)
         {
             var found = offer;
-            if (found == null) return Task.FromResult(0);
-            return Run(L.T("amd.downloading"), async token =>
+            bool local = source != null;
+            if (!local && found == null) return Task.FromResult(0);
+            ClearPrepared();
+            current = false;
+            return Run(L.T(local ? "amd.localCopying" : "amd.downloading"), async token =>
             {
                 AmdDriverPackage stage = new AmdDriverPackage(Elevation.IsAdministrator);
                 try
                 {
-                    ShowProgress("amd.downloadProgress");
+                    ShowProgress(local ? "amd.localCopyProgress" : "amd.downloadProgress");
                     bool downloading = true;
                     var progress = new Progress<int>(percent =>
                     {
                         if (!downloading || token.IsCancellationRequested || currentWork == null || currentWork.Token != token || IsDisposed) return;
                         progressBar.Style = ProgressBarStyle.Blocks;
                         progressBar.Value = percent;
-                        Status(L.T("amd.downloadPercent", percent), false);
+                        Status(L.T(local ? "amd.localCopyPercent" : "amd.downloadPercent", percent), false);
                     });
-                    await DownloadPackage(stage, found, progress, token);
+                    if (local) await stage.Import(source, progress, token);
+                    else await DownloadPackage(stage, found, progress, token);
                     downloading = false;
                     token.ThrowIfCancellationRequested();
                     if (!IsDisposed)
@@ -267,13 +290,15 @@ namespace Radeoner
                     await Task.Run(() => stage.Prepare(instanceId, null, token));
                     token.ThrowIfCancellationRequested();
                     if (stage.Driver == null) return L.T("amd.incompatible");
-                    if (stage.Driver.CurrentVersion == null) return L.T("amd.unknownInstalled");
+                    if (stage.Driver.CurrentVersion == null && !stage.Driver.FirstInstall) return L.T("amd.unknownInstalled");
                     if (!stage.Driver.Newer)
                     {
                         current = true; offer = null;
                         return L.T("amd.notNewer", stage.Driver.Version, stage.Driver.CurrentVersion);
                     }
+                    preparedFromFile = local;
                     prepared = stage; stage = null;
+                    if (prepared.Driver.FirstInstall) return L.T("amd.firstReady", prepared.Driver.Version);
                     return L.T("amd.ready", prepared.Driver.CurrentVersion, prepared.Driver.Version);
                 }
                 finally { if (stage != null) stage.Dispose(); }
@@ -284,7 +309,13 @@ namespace Radeoner
         {
             var selected = prepared;
             if (selected == null) return Task.FromResult(0);
-            if (draftChanges && !SystemDialogs.Confirm(this, L.T("amd.discardDraft"), Text)) return Task.FromResult(0);
+            bool local = preparedFromFile;
+            if (local || draftChanges)
+            {
+                string message = local ? L.T("amd.localInstallConfirm", selected.Driver.Version) : L.T("amd.discardDraft");
+                if (local && draftChanges) message += Environment.NewLine + Environment.NewLine + L.T("amd.discardDraft");
+                if (!SystemDialogs.Confirm(this, message, Text)) return Task.FromResult(0);
+            }
             installing = true;
             return Run(L.T("amd.installing"), async token =>
             {
@@ -293,6 +324,7 @@ namespace Radeoner
                 try { result = await Task.Run(() => InstallPackage(instanceId, selected)); }
                 finally { ClearPrepared(); offer = null; }
                 RefreshDriver = result == AmdDisplayInf.Installed || result == AmdDisplayInf.RestartRequired;
+                OfferBackgroundCleanup = local && RefreshDriver;
                 switch (result)
                 {
                     case AmdDisplayInf.Installed: return L.T("amd.installedOk");

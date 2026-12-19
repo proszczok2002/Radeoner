@@ -15,6 +15,88 @@ internal static partial class Tests
 
     private static void RunAmdDriverTests()
     {
+        Test("First AMD driver installation recognizes unclassified PCI displays and Microsoft Basic Display", () =>
+        {
+            Check(AmdDisplayInf.IsAmdDisplay(TestInstanceId, null, new[] { @"PCI\CC_030000" }),
+                "Unclassified display was not recognized");
+            Check(!AmdDisplayInf.IsAmdDisplay(TestInstanceId, null, new[] { @"PCI\CC_040300" }),
+                "AMD audio hardware was treated as a display");
+            Check(!AmdDisplayInf.IsAmdDisplay(TestInstanceId.Replace("1002", "10DE"), "Display", new[] { @"PCI\CC_0300" }),
+                "Another vendor was accepted");
+            Check(AmdDisplayInf.IsBasicDisplay("Microsoft", "BasicDisplay.inf")
+                && !AmdDisplayInf.IsBasicDisplay("Advanced Micro Devices, Inc.", "BasicDisplay.inf"),
+                "Microsoft fallback identification is too broad or too narrow");
+            var candidate = new AmdDisplayInf { Version = new Version(32, 0), FirstInstall = true };
+            Check(candidate.Newer, "First install required an already installed driver version");
+            candidate.FirstInstall = false;
+            Check(!candidate.Newer, "An unidentified current driver was treated as missing");
+            candidate.CurrentVersion = new Version(32, 1);
+            Check(!candidate.Newer, "An older driver would replace the installed AMD driver");
+        });
+        Test("The offline driver dialog opens local packages and rejects an unsigned EXE before extraction", () =>
+        {
+            string path = TestFile("unsigned-amd-package.exe");
+            using (var file = File.Create(path)) file.SetLength(32 * 1024 * 1024);
+            try
+            {
+                using (var dialog = new DriverUpdateDialog(new GpuInfo { Name = "Fixture", Id = TestInstanceId, NeedsDriver = true },
+                    SystemFonts.MessageBoxFont, "system"))
+                {
+                    dialog.Opacity = 0; dialog.Show();
+                    var picker = Field<Button>(dialog, "localFile");
+                    var details = Field<TextBox>(dialog, "details");
+                    Check(picker.Enabled && picker.TabStop && picker.AccessibleName == L.T("amd.localOpen")
+                        && details.Text.Contains(L.T("amd.firstInstructions")), "First install does not offer a keyboard-accessible file action");
+                    Pump((Task)typeof(DriverUpdateDialog).GetMethod("PreparePackage",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(dialog, new object[] { path }));
+                    Check(!Field<Button>(dialog, "install").Enabled && !dialog.OfferBackgroundCleanup &&
+                        details.Text.Contains(L.T("amd.localSignature")) && File.Exists(path),
+                        "Unsigned file passed verification or the original was changed");
+                    dialog.Close();
+                }
+            }
+            finally { File.Delete(path); }
+        });
+        Test("Offline installation needs confirmation and offers background cleanup only after success", () =>
+        {
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            using (var dialog = new DriverUpdateDialog(new GpuInfo { Name = "Fixture", Id = TestInstanceId, NeedsDriver = true },
+                SystemFonts.MessageBoxFont, "system"))
+            {
+                dialog.Opacity = 0; dialog.Show();
+                typeof(DriverUpdateDialog).GetField("preparedFromFile", flags).SetValue(dialog, true);
+                var prepared = typeof(DriverUpdateDialog).GetField("prepared", flags);
+                Action stageVerifiedPackage = () =>
+                {
+                    var package = new AmdDriverPackage();
+                    typeof(AmdDriverPackage).GetProperty("Driver", flags).SetValue(package,
+                        new AmdDisplayInf { Version = new Version(32, 1), FirstInstall = true }, null);
+                    prepared.SetValue(dialog, package);
+                };
+                int calls = 0, answer = 7, result = AmdDisplayInf.Failed;
+                dialog.InstallPackage = (id, package) => { calls++; return result; };
+                SystemDialogs.TestShow = (title, body, question) =>
+                {
+                    Check(question && body == L.T("amd.localInstallConfirm", new Version(32, 1)), "Offline install did not ask for consent");
+                    return answer;
+                };
+                try
+                {
+                    stageVerifiedPackage();
+                    Pump((Task)Call(dialog, "Install"));
+                    Check(calls == 0 && !dialog.OfferBackgroundCleanup, "Declining still installed a driver");
+                    answer = 6;
+                    Pump((Task)Call(dialog, "Install"));
+                    Check(calls == 1 && !dialog.OfferBackgroundCleanup, "A failed install offered to disable background components");
+                    stageVerifiedPackage();
+                    result = AmdDisplayInf.RestartRequired;
+                    Pump((Task)Call(dialog, "Install"));
+                    Check(calls == 2 && dialog.OfferBackgroundCleanup && dialog.RefreshDriver &&
+                        Field<TextBox>(dialog, "details").Text == L.T("amd.restart"), "Successful offline install did not report restart and offer cleanup");
+                }
+                finally { SystemDialogs.TestShow = null; dialog.Close(); }
+            }
+        });
         Test("AMD download progress follows known length and stays indeterminate without it", () =>
         {
             byte[] data = new byte[512 * 1024];
