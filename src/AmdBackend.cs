@@ -389,8 +389,24 @@ namespace Radeoner
                 using (var results = query.Get()) foreach (ManagementObject row in results) using (row)
                 {
                     string id = Convert.ToString(row["PNPDeviceID"]);
-                    if (id.IndexOf("VEN_1002", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    if (!AmdDisplayInf.IsAmdInstance(id)) continue;
                     Gpus.Add(new GpuInfo { Index = Gpus.Count, Name = Convert.ToString(row["Name"]), Driver = Convert.ToString(row["DriverVersion"]), Id = id });
+                }
+                using (var query = new ManagementObjectSearcher("SELECT DeviceID,Name,PNPClass,HardwareID,CompatibleID,Service,ConfigManagerErrorCode FROM Win32_PnPEntity WHERE Present=True"))
+                using (var results = query.Get()) foreach (ManagementObject row in results) using (row)
+                {
+                    string id = row["DeviceID"] as string;
+                    var hardwareIds = row["HardwareID"] as string[] ?? new string[0];
+                    var compatibleIds = row["CompatibleID"] as string[] ?? new string[0];
+                    if (!AmdDisplayInf.IsAmdDisplay(id, row["PNPClass"] as string, hardwareIds.Concat(compatibleIds))) continue;
+                    var gpu = Gpus.FirstOrDefault(found => string.Equals(found.Id, id, StringComparison.OrdinalIgnoreCase));
+                    if (gpu == null)
+                    {
+                        gpu = new GpuInfo { Index = Gpus.Count, Name = row["Name"] as string ?? L.T("ui.gpu"), Id = id };
+                        Gpus.Add(gpu);
+                    }
+                    gpu.NeedsDriver = (uint?)row["ConfigManagerErrorCode"] == 28
+                        || string.Equals(row["Service"] as string, "BasicDisplay", StringComparison.OrdinalIgnoreCase);
                 }
             }
             catch (Exception ex) { Status += L.T("driver.083") + ex.Message; }

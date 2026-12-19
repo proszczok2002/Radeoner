@@ -50,6 +50,7 @@ namespace Radeoner
             if (busy || disposed || showingUpdateOffer) return;
             if (!fromTray) ShowFromTray();
             var selected = snapshot == null ? null : snapshot.Gpu;
+            bool offerBackgroundCleanup = false;
             SetBusy(true);
             try
             {
@@ -60,6 +61,7 @@ namespace Radeoner
                     ShowToolDialog(dialog);
                     if (dialog.RefreshDriver && !disposed)
                     {
+                        offerBackgroundCleanup = dialog.OfferBackgroundCleanup;
                         if (backend != null) { backend.Dispose(); backend = null; }
                         loadingSelection = true;
                         gpu.Items.Clear();
@@ -74,6 +76,7 @@ namespace Radeoner
                 }
             }
             finally { SetBusy(false); }
+            if (offerBackgroundCleanup && !disposed) await ChangeAmdBackground(true);
         }
         private void LocalizeUpdates()
         {
@@ -84,7 +87,7 @@ namespace Radeoner
             Accessibility.Number(updateMinutes);
             updateVersionLabel.Text = L.T("update.current", L.Version); updateNote.Text = L.T("update.note");
             SetButton(checkUpdate, "update.check", "update.checkName"); SetButton(installUpdate, "update.install", "update.installName");
-            SetButton(driverUpdate, "amd.check", "amd.check");
+            SetButton(driverUpdate, "amd.title", "amd.title");
             updateStatus.AccessibleName = L.T("update.statusName");
             updateStatus.Text = availableUpdate == null ? L.T("update.source") : L.T("update.available", availableUpdate.Manifest.DisplayVersion);
         }

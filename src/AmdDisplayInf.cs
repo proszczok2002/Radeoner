@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
@@ -17,30 +18,44 @@ namespace Radeoner
         private static readonly Regex InstancePattern = new Regex(@"\APCI\\VEN_1002&DEV_[0-9A-F]{4}[A-Z0-9&_.-]*\\[A-Z0-9&_.-]+\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         internal string Path, Hash, HardwareId;
         internal Version Version, CurrentVersion;
-        internal bool Newer { get { return CurrentVersion != null && Version > CurrentVersion; } }
+        internal bool FirstInstall;
+        internal bool Newer { get { return FirstInstall || (CurrentVersion != null && Version > CurrentVersion); } }
 
         internal static bool IsAmdInstance(string value)
         {
             return !string.IsNullOrEmpty(value) && value.Length <= 200 && InstancePattern.IsMatch(value);
         }
 
-        private static string UniqueHardwareId(string instanceId)
+        internal static bool IsAmdDisplay(string instanceId, string pnpClass, IEnumerable<string> ids)
+        {
+            return IsAmdInstance(instanceId) && (string.Equals(pnpClass, "Display", StringComparison.OrdinalIgnoreCase)
+                || ids.Any(id => id.StartsWith(@"PCI\CC_03", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        private static string UniqueHardwareId(string instanceId, out bool missingDriver, out bool basicService)
         {
             string preferred = null;
-            using (var query = new ManagementObjectSearcher("SELECT DeviceID,PNPClass,HardwareID,CompatibleID FROM Win32_PnPEntity WHERE Present=True"))
+            missingDriver = basicService = false;
+            using (var query = new ManagementObjectSearcher("SELECT DeviceID,PNPClass,HardwareID,CompatibleID,ConfigManagerErrorCode,Service FROM Win32_PnPEntity WHERE Present=True"))
             using (var rows = query.Get())
             {
                 var otherIds = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (ManagementObject row in rows) using (row)
                 {
                     var hardwareIds = row["HardwareID"] as string[] ?? new string[0];
+                    var compatibleIds = row["CompatibleID"] as string[] ?? new string[0];
                     if (string.Equals(instanceId, row["DeviceID"] as string, StringComparison.OrdinalIgnoreCase)
-                        && string.Equals(row["PNPClass"] as string, "Display", StringComparison.OrdinalIgnoreCase))
+                        && IsAmdDisplay(instanceId, row["PNPClass"] as string, hardwareIds.Concat(compatibleIds)))
+                    {
                         preferred = hardwareIds.FirstOrDefault();
+                        // Code 28 means Windows has not installed a driver for this device.
+                        missingDriver = (uint?)row["ConfigManagerErrorCode"] == 28;
+                        basicService = string.Equals(row["Service"] as string, "BasicDisplay", StringComparison.OrdinalIgnoreCase);
+                    }
                     else
                     {
                         otherIds.UnionWith(hardwareIds);
-                        otherIds.UnionWith(row["CompatibleID"] as string[] ?? new string[0]);
+                        otherIds.UnionWith(compatibleIds);
                     }
                 }
                 if (preferred == null || otherIds.Contains(preferred) || !Regex.IsMatch(preferred, @"\APCI\\VEN_1002&DEV_[0-9A-F]{4}&[A-Z0-9&_.-]+\z", RegexOptions.IgnoreCase))
@@ -49,13 +64,22 @@ namespace Radeoner
             return preferred;
         }
 
-        private static Version ReadInstalled(string instanceId)
+        internal static bool IsBasicDisplay(string provider, string inf)
         {
-            using (var query = new ManagementObjectSearcher("SELECT DeviceID,DriverVersion FROM Win32_PnPSignedDriver WHERE DeviceClass='DISPLAY'"))
+            return (string.Equals(provider, "Microsoft", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(provider, "Microsoft Corporation", StringComparison.OrdinalIgnoreCase))
+                && string.Equals(inf, "basicdisplay.inf", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static Version ReadInstalled(string instanceId, out bool basicDisplay)
+        {
+            basicDisplay = false;
+            using (var query = new ManagementObjectSearcher("SELECT DeviceID,DriverVersion,DriverProviderName,InfName FROM Win32_PnPSignedDriver WHERE DeviceClass='DISPLAY'"))
             using (var rows = query.Get())
                 foreach (ManagementObject row in rows) using (row)
                     if (string.Equals(instanceId, row["DeviceID"] as string, StringComparison.OrdinalIgnoreCase))
                     {
+                        basicDisplay = IsBasicDisplay(row["DriverProviderName"] as string, row["InfName"] as string);
                         Version version;
                         return Version.TryParse(row["DriverVersion"] as string, out version) ? version : null;
                     }
@@ -65,12 +89,13 @@ namespace Radeoner
         internal static AmdDisplayInf Find(string displayFolder, string instanceId)
         {
             if (!IsAmdInstance(instanceId) || !Directory.Exists(displayFolder)) return null;
-            string hardwareId = UniqueHardwareId(instanceId);
+            bool missingDriver, basicService, basicDisplay;
+            string hardwareId = UniqueHardwareId(instanceId, out missingDriver, out basicService);
             if (hardwareId == null) return null;
-            Version current = ReadInstalled(instanceId);
-            if (current == null) return null;
-            var display = DisplayClass;
-            IntPtr devices = SetupDiGetClassDevs(ref display, null, IntPtr.Zero, 2); // DIGCF_PRESENT
+            Version current = ReadInstalled(instanceId, out basicDisplay);
+            bool firstInstall = basicService || basicDisplay || (missingDriver && current == null);
+            if (current == null && !firstInstall) return null;
+            IntPtr devices = SetupDiGetClassDevs(IntPtr.Zero, "PCI", IntPtr.Zero, 6); // DIGCF_PRESENT | DIGCF_ALLCLASSES
             if (devices == new IntPtr(-1)) throw new Win32Exception();
             try
             {
@@ -120,7 +145,8 @@ namespace Radeoner
                 if (!SetupVerifyInfFile(bestPath, IntPtr.Zero, ref signer)) throw new Win32Exception();
                 return new AmdDisplayInf
                 {
-                    Path = bestPath, Hash = UpdateFeed.Hash(bestPath), HardwareId = hardwareId, Version = bestVersion, CurrentVersion = current
+                    Path = bestPath, Hash = UpdateFeed.Hash(bestPath), HardwareId = hardwareId, Version = bestVersion,
+                    CurrentVersion = current, FirstInstall = firstInstall
                 };
             }
             finally { SetupDiDestroyDeviceInfoList(devices); }
@@ -133,9 +159,12 @@ namespace Radeoner
 
         internal int Install(string instanceId)
         {
-            Version currentlyInstalled = ReadInstalled(instanceId);
-            if (currentlyInstalled == null || currentlyInstalled >= Version
-                || !string.Equals(HardwareId, UniqueHardwareId(instanceId), StringComparison.OrdinalIgnoreCase))
+            bool missingDriver, basicService, basicDisplay;
+            if (!string.Equals(HardwareId, UniqueHardwareId(instanceId, out missingDriver, out basicService), StringComparison.OrdinalIgnoreCase))
+                return Changed;
+            Version currentlyInstalled = ReadInstalled(instanceId, out basicDisplay);
+            bool firstInstall = basicService || basicDisplay || (missingDriver && currentlyInstalled == null);
+            if (firstInstall != FirstInstall || (!firstInstall && (currentlyInstalled == null || currentlyInstalled >= Version)))
                 return Changed;
             bool reboot;
             // Windows checks the signed catalog and the current rank. No force or interactive flags.
@@ -195,7 +224,7 @@ namespace Radeoner
         }
 
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        private static extern IntPtr SetupDiGetClassDevs(ref Guid cls, string enumerator, IntPtr parent, uint flags);
+        private static extern IntPtr SetupDiGetClassDevs(IntPtr cls, string enumerator, IntPtr parent, uint flags);
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool SetupDiOpenDeviceInfo(IntPtr devices, string instance, IntPtr parent, uint flags, ref Device device);
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)]
